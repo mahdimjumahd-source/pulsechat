@@ -34,6 +34,7 @@ import {
   sendMessage,
   setTyping,
 } from "../services/chatService";
+import { playSendMessage } from "../services/soundEffects";
 
 const QUICK_EMOJIS = ["😊", "❤️", "👍", "😂", "🙏", "🎉", "🔥", "👌", "😍", "🤝"];
 
@@ -139,6 +140,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
     setShowEmoji(false);
     setTyping(conversation, me.userId, false).catch(() => {});
     await sendMessage({ conversation, me, type: "text", text: clean, replyTo });
+    playSendMessage();
     setReplyTo(null);
   }
 
@@ -162,6 +164,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
       mediaDataBase64: compressed.base64,
       replyTo,
     });
+    playSendMessage();
     setReplyTo(null);
   }
 
@@ -188,6 +191,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
         mediaDataBase64: base64,
         replyTo,
       });
+      playSendMessage();
       setReplyTo(null);
     };
     reader.readAsDataURL(file);
@@ -227,6 +231,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
             mediaDataBase64: base64,
             replyTo,
           });
+          playSendMessage();
           setReplyTo(null);
         };
         reader.readAsDataURL(blob);

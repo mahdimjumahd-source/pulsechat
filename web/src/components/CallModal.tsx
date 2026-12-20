@@ -30,6 +30,7 @@ import {
   SCREEN_SHARE_FALLBACK_CONSTRAINTS,
   type QualitySample,
 } from "../services/webrtc";
+import { startIncomingRingtone, stopIncomingRingtone } from "../services/soundEffects";
 
 interface IncomingCallBannerProps {
   t: Strings;
@@ -43,31 +44,46 @@ export const IncomingCallBanner: React.FC<IncomingCallBannerProps> = ({
   call,
   onAccept,
   onDecline,
-}) => (
-  <div className="fixed top-4 inset-x-4 z-50 mx-auto max-w-md rounded-3xl bg-[#0A322A] text-white shadow-2xl border border-[#43CFAF]/30 p-4 flex items-center gap-3">
-    <Avatar name={call.callerName} photoUrl={call.callerPhotoUrl} size={46} online />
-    <div className="flex-1 min-w-0">
-      <div className="font-semibold truncate">{call.callerName}</div>
-      <div className="text-xs text-[#7AD8C5]">
-        {call.type === "video" ? t.incomingVideoCall : t.incomingVoiceCall}
+}) => {
+  useEffect(() => {
+    startIncomingRingtone();
+    return () => {
+      stopIncomingRingtone();
+    };
+  }, [call.id]);
+
+  return (
+    <div className="fixed top-4 inset-x-4 z-50 mx-auto max-w-md rounded-3xl bg-[#0A322A] text-white shadow-2xl border border-[#43CFAF]/30 p-4 flex items-center gap-3">
+      <Avatar name={call.callerName} photoUrl={call.callerPhotoUrl} size={46} online />
+      <div className="flex-1 min-w-0">
+        <div className="font-semibold truncate">{call.callerName}</div>
+        <div className="text-xs text-[#7AD8C5]">
+          {call.type === "video" ? t.incomingVideoCall : t.incomingVoiceCall}
+        </div>
       </div>
+      <button
+        onClick={() => {
+          stopIncomingRingtone();
+          onDecline();
+        }}
+        className="h-11 w-11 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center transition"
+        aria-label={t.decline}
+      >
+        <PhoneOff className="h-5 w-5" />
+      </button>
+      <button
+        onClick={() => {
+          stopIncomingRingtone();
+          onAccept();
+        }}
+        className="h-11 w-11 rounded-full bg-[#18B86A] hover:bg-emerald-500 flex items-center justify-center transition"
+        aria-label={t.accept}
+      >
+        <Phone className="h-5 w-5" />
+      </button>
     </div>
-    <button
-      onClick={onDecline}
-      className="h-11 w-11 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center transition"
-      aria-label={t.decline}
-    >
-      <PhoneOff className="h-5 w-5" />
-    </button>
-    <button
-      onClick={onAccept}
-      className="h-11 w-11 rounded-full bg-[#18B86A] hover:bg-emerald-500 flex items-center justify-center transition"
-      aria-label={t.accept}
-    >
-      <Phone className="h-5 w-5" />
-    </button>
-  </div>
-);
+  );
+};
 
 interface ActiveCallModalProps {
   t: Strings;

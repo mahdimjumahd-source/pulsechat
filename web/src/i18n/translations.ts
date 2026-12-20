@@ -151,6 +151,31 @@ export interface Strings {
   screenShareLowQuality: string;
   screenShareHdLabel: string;
   screenShareChooseHint: string;
+  tabAi: string;
+  aiWelcomeTitle: string;
+  aiWelcomeSubtitle: string;
+  aiNewChat: string;
+  aiHistoryTitle: string;
+  aiInputHint: string;
+  aiNoticeFirebaseRequired: string;
+  aiAskFromChat: string;
+  aiThinking: string;
+  aiEmptyHistory: string;
+  aiDeleteChat: string;
+  soundSettingsTitle: string;
+  muteSoundEffects: string;
+  enableVibration: string;
+  notificationToneLabel: string;
+  ringtoneLabel: string;
+  toneHorizon: string;
+  toneCrystal: string;
+  toneBreeze: string;
+  tonePulse: string;
+  ringHorizon: string;
+  ringAurora: string;
+  ringModern: string;
+  previewSound: string;
+  stopPreview: string;
 }
 
 export const YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@mhdy_m7006";
@@ -289,6 +314,31 @@ const ar: Strings = {
   screenShareLowQuality: "تم خفض الجودة تلقائياً بسبب ضعف الاتصال",
   screenShareHdLabel: "HD 720p",
   screenShareChooseHint: "يمكنك اختيار الشاشة كاملة أو نافذة تطبيق أو تبويب متصفح.",
+  tabAi: "الذكاء الاصطناعي",
+  aiWelcomeTitle: "المساعد الذكي PulseChat",
+  aiWelcomeSubtitle: "اسأل عن أي شيء أو اكتب رسالة للبدء. تُحفظ محادثاتك محلياً لتعود إليها لاحقاً.",
+  aiNewChat: "محادثة جديدة",
+  aiHistoryTitle: "سجل المحادثات",
+  aiInputHint: "اسأل المساعد الذكي...",
+  aiNoticeFirebaseRequired: "ملاحظة: الاتصال الفعلي بنموذج Gemini يتطلب تفعيل Firebase AI Logic في إعداد المشروع. تُعرض حالياً ردود تجريبية واضحة.",
+  aiAskFromChat: "اسأل المساعد",
+  aiThinking: "جارٍ التفكير...",
+  aiEmptyHistory: "لا توجد محادثات محفوظة بعد.",
+  aiDeleteChat: "حذف المحادثة",
+  soundSettingsTitle: "الأصوات والاهتزاز",
+  muteSoundEffects: "كتم المؤثرات الصوتية",
+  enableVibration: "تفعيل الاهتزاز",
+  notificationToneLabel: "نغمة الإشعار",
+  ringtoneLabel: "نغمة رنين المكالمات",
+  toneHorizon: "أفق (Horizon)",
+  toneCrystal: "كريستال",
+  toneBreeze: "نسيم",
+  tonePulse: "نبض",
+  ringHorizon: "رنين الأفق (Horizon)",
+  ringAurora: "أورورا",
+  ringModern: "عصري",
+  previewSound: "تجربة",
+  stopPreview: "إيقاف",
 };
 
 const en: Strings = {
@@ -425,6 +475,31 @@ const en: Strings = {
   screenShareLowQuality: "Auto-adjusted quality (weak connection)",
   screenShareHdLabel: "HD 720p",
   screenShareChooseHint: "Choose entire screen, application window, or browser tab.",
+  tabAi: "AI",
+  aiWelcomeTitle: "PulseChat AI Assistant",
+  aiWelcomeSubtitle: "Ask anything or start a new conversation. Your AI chat history is saved locally.",
+  aiNewChat: "New Chat",
+  aiHistoryTitle: "Chat History",
+  aiInputHint: "Ask the AI assistant...",
+  aiNoticeFirebaseRequired: "Note: Live Gemini replies require enabling Firebase AI Logic in project setup. Clearly labeled sample replies are shown for now.",
+  aiAskFromChat: "Ask AI",
+  aiThinking: "Thinking...",
+  aiEmptyHistory: "No saved AI chats yet.",
+  aiDeleteChat: "Delete chat",
+  soundSettingsTitle: "Sounds & Vibration",
+  muteSoundEffects: "Mute Sound Effects",
+  enableVibration: "Enable Vibration",
+  notificationToneLabel: "Notification Tone",
+  ringtoneLabel: "Call Ringtone",
+  toneHorizon: "Horizon",
+  toneCrystal: "Crystal",
+  toneBreeze: "Breeze",
+  tonePulse: "Pulse",
+  ringHorizon: "Horizon Ring",
+  ringAurora: "Aurora",
+  ringModern: "Modern",
+  previewSound: "Preview",
+  stopPreview: "Stop",
 };
 
 const zh: Strings = {
@@ -550,6 +625,31 @@ const zh: Strings = {
   screenShareLowQuality: "网络较弱，已自动降低画质",
   screenShareHdLabel: "HD 720p",
   screenShareChooseHint: "可选择整个屏幕、应用窗口或浏览器标签页。",
+  tabAi: "AI 助手",
+  aiWelcomeTitle: "PulseChat 智能助手",
+  aiWelcomeSubtitle: "随时提问或开启新对话，聊天记录会保存在本地。",
+  aiNewChat: "新对话",
+  aiHistoryTitle: "历史记录",
+  aiInputHint: "向智能助手提问...",
+  aiNoticeFirebaseRequired: "提示：实时 Gemini 回复需要在项目设置中启用 Firebase AI Logic。当前显示示例回复。",
+  aiAskFromChat: "询问 AI",
+  aiThinking: "思考中...",
+  aiEmptyHistory: "暂无保存的 AI 对话。",
+  aiDeleteChat: "删除对话",
+  soundSettingsTitle: "声音与震动",
+  muteSoundEffects: "静音音效",
+  enableVibration: "启用震动",
+  notificationToneLabel: "通知提示音",
+  ringtoneLabel: "来电铃声",
+  toneHorizon: "地平线",
+  toneCrystal: "水晶",
+  toneBreeze: "微风",
+  tonePulse: "脉冲",
+  ringHorizon: "地平线铃声",
+  ringAurora: "极光",
+  ringModern: "现代",
+  previewSound: "试听",
+  stopPreview: "停止",
 };
 
 const es: Strings = {
@@ -626,6 +726,31 @@ const es: Strings = {
   screenShareLowQuality: "Calidad ajustada automáticamente (conexión débil)",
   screenShareHdLabel: "HD 720p",
   screenShareChooseHint: "Elige pantalla completa, ventana o pestaña.",
+  tabAi: "IA",
+  aiWelcomeTitle: "Asistente IA PulseChat",
+  aiWelcomeSubtitle: "Pregunta lo que quieras. Tu historial se guarda localmente.",
+  aiNewChat: "Nuevo chat",
+  aiHistoryTitle: "Historial",
+  aiInputHint: "Pregunta al asistente IA...",
+  aiNoticeFirebaseRequired: "Nota: Las respuestas reales de Gemini requieren activar Firebase AI Logic. Por ahora se muestran respuestas de ejemplo.",
+  aiAskFromChat: "Preguntar a IA",
+  aiThinking: "Pensando...",
+  aiEmptyHistory: "Aún no hay chats guardados.",
+  aiDeleteChat: "Eliminar chat",
+  soundSettingsTitle: "Sonidos y vibración",
+  muteSoundEffects: "Silenciar efectos",
+  enableVibration: "Activar vibración",
+  notificationToneLabel: "Tono de notificación",
+  ringtoneLabel: "Tono de llamada",
+  toneHorizon: "Horizonte",
+  toneCrystal: "Cristal",
+  toneBreeze: "Brisa",
+  tonePulse: "Pulso",
+  ringHorizon: "Horizonte",
+  ringAurora: "Aurora",
+  ringModern: "Moderno",
+  previewSound: "Probar",
+  stopPreview: "Detener",
 };
 
 const ru: Strings = {
@@ -702,6 +827,31 @@ const ru: Strings = {
   screenShareLowQuality: "Качество снижено автоматически (слабое соединение)",
   screenShareHdLabel: "HD 720p",
   screenShareChooseHint: "Выберите весь экран, окно приложения или вкладку.",
+  tabAi: "ИИ",
+  aiWelcomeTitle: "ИИ-ассистент PulseChat",
+  aiWelcomeSubtitle: "Задайте любой вопрос. История чатов сохраняется локально.",
+  aiNewChat: "Новый чат",
+  aiHistoryTitle: "История",
+  aiInputHint: "Спросите ИИ-ассистента...",
+  aiNoticeFirebaseRequired: "Примечание: для реальных ответов Gemini требуется включить Firebase AI Logic. Сейчас отображаются примеры ответов.",
+  aiAskFromChat: "Спросить ИИ",
+  aiThinking: "Думаю...",
+  aiEmptyHistory: "Сохранённых чатов пока нет.",
+  aiDeleteChat: "Удалить чат",
+  soundSettingsTitle: "Звуки и вибрация",
+  muteSoundEffects: "Отключить звуки интерфейса",
+  enableVibration: "Включить вибрацию",
+  notificationToneLabel: "Звук уведомления",
+  ringtoneLabel: "Рингтон вызова",
+  toneHorizon: "Горизонт",
+  toneCrystal: "Кристалл",
+  toneBreeze: "Бриз",
+  tonePulse: "Пульс",
+  ringHorizon: "Горизонт",
+  ringAurora: "Аврора",
+  ringModern: "Модерн",
+  previewSound: "Слушать",
+  stopPreview: "Стоп",
 };
 
 const fr: Strings = {
@@ -778,6 +928,31 @@ const fr: Strings = {
   screenShareLowQuality: "Qualité réduite automatiquement (connexion faible)",
   screenShareHdLabel: "HD 720p",
   screenShareChooseHint: "Choisissez tout l'écran, une fenêtre ou un onglet.",
+  tabAi: "IA",
+  aiWelcomeTitle: "Assistant IA PulseChat",
+  aiWelcomeSubtitle: "Posez n'importe quelle question. L'historique est enregistré localement.",
+  aiNewChat: "Nouveau chat",
+  aiHistoryTitle: "Historique",
+  aiInputHint: "Demander à l'assistant IA...",
+  aiNoticeFirebaseRequired: "Remarque : les vraies réponses Gemini nécessitent Firebase AI Logic. Des exemples de réponses sont affichés.",
+  aiAskFromChat: "Demander à l'IA",
+  aiThinking: "Réflexion...",
+  aiEmptyHistory: "Aucun chat enregistré.",
+  aiDeleteChat: "Supprimer",
+  soundSettingsTitle: "Sons et vibrations",
+  muteSoundEffects: "Couper les effets sonores",
+  enableVibration: "Activer les vibrations",
+  notificationToneLabel: "Son de notification",
+  ringtoneLabel: "Sonnerie d'appel",
+  toneHorizon: "Horizon",
+  toneCrystal: "Cristal",
+  toneBreeze: "Brise",
+  tonePulse: "Pulse",
+  ringHorizon: "Horizon",
+  ringAurora: "Aurore",
+  ringModern: "Moderne",
+  previewSound: "Tester",
+  stopPreview: "Arrêter",
 };
 
 const tr: Strings = {
@@ -854,6 +1029,31 @@ const tr: Strings = {
   screenShareLowQuality: "Kalite otomatik düşürüldü (zayıf bağlantı)",
   screenShareHdLabel: "HD 720p",
   screenShareChooseHint: "Tüm ekranı, uygulama penceresini veya sekme seçin.",
+  tabAi: "Yapay Zeka",
+  aiWelcomeTitle: "PulseChat AI Asistanı",
+  aiWelcomeSubtitle: "İstediğinizi sorun. Sohbet geçmişiniz yerel olarak kaydedilir.",
+  aiNewChat: "Yeni Sohbet",
+  aiHistoryTitle: "Geçmiş",
+  aiInputHint: "AI asistanına sorun...",
+  aiNoticeFirebaseRequired: "Not: Canlı Gemini yanıtları için Firebase AI Logic etkinleştirilmelidir. Şimdilik örnek yanıtlar gösteriliyor.",
+  aiAskFromChat: "AI'ya Sor",
+  aiThinking: "Düşünüyor...",
+  aiEmptyHistory: "Henüz kayıtlı AI sohbeti yok.",
+  aiDeleteChat: "Sohbeti sil",
+  soundSettingsTitle: "Sesler ve Titreşim",
+  muteSoundEffects: "Ses Efektlerini Kapat",
+  enableVibration: "Titreşimi Etkinleştir",
+  notificationToneLabel: "Bildirim Sesi",
+  ringtoneLabel: "Arama Zil Sesi",
+  toneHorizon: "Horizon",
+  toneCrystal: "Kristal",
+  toneBreeze: "Esinti",
+  tonePulse: "Nabız",
+  ringHorizon: "Horizon Zil",
+  ringAurora: "Aurora",
+  ringModern: "Modern",
+  previewSound: "Dinle",
+  stopPreview: "Durdur",
 };
 
 export const TRANSLATIONS: Record<AppLanguageCode, Strings> = {

@@ -247,8 +247,16 @@ service cloud.firestore {
 
     // --- 4. FRIEND REQUESTS & ACCEPTED FRIENDSHIPS ---
     match /friendRequests/{requestId} {
-      allow get: if isSignedIn() && isValidId(requestId) && request.auth.uid in existing().participantUids;
-      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        request.auth.uid in existing().participantUids ||
+        request.auth.uid == existing().toUid ||
+        request.auth.uid == existing().fromUid
+      );
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.participantUids ||
+        request.auth.uid == resource.data.toUid ||
+        request.auth.uid == resource.data.fromUid
+      );
 
       allow create: if isSignedIn() &&
                        isValidId(requestId) &&

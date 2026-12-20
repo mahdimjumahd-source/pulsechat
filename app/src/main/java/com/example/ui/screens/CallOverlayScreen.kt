@@ -80,6 +80,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.PulseSoundEngine
 import com.example.data.CallSession
 import com.example.i18n.LocalAppStrings
 import com.example.service.ScreenShareService
@@ -94,6 +95,14 @@ fun IncomingCallBanner(
     onDecline: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
+
+    DisposableEffect(call.id) {
+        PulseSoundEngine.startIncomingCallRingtone(context)
+        onDispose {
+            PulseSoundEngine.stopIncomingCallRingtone(context)
+        }
+    }
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = Color(0xFF0A322A),

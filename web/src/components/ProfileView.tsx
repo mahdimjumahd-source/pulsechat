@@ -1,9 +1,34 @@
 import React, { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { Copy, Download, Info, LogOut, Pencil, Share2, Wallpaper } from "lucide-react";
+import {
+  BellRing,
+  Copy,
+  Download,
+  Info,
+  LogOut,
+  Pencil,
+  PhoneCall,
+  Play,
+  Share2,
+  Square,
+  Vibrate,
+  Volume2,
+  VolumeX,
+  Wallpaper,
+} from "lucide-react";
 import type { AppLanguageCode, ThemeMode, UserPrivate } from "../types";
 import { LANGUAGES, type Strings } from "../i18n/translations";
 import { inviteLinkFor } from "../services/chatService";
+import {
+  NOTIFICATION_TONES,
+  RINGTONE_OPTIONS,
+  previewNotificationTone,
+  previewRingtone,
+  stopPreview,
+  type NotificationTone,
+  type RingtoneOption,
+  type SoundPreferences,
+} from "../services/soundEffects";
 import { Avatar } from "./Avatar";
 import { YouTubeButton } from "./Branding";
 
@@ -12,6 +37,11 @@ interface ProfileViewProps {
   user: UserPrivate | null;
   lang: AppLanguageCode;
   themeMode: ThemeMode;
+  soundPrefs: SoundPreferences;
+  onToggleSoundMuted: () => void;
+  onToggleVibration: () => void;
+  onSelectNotificationTone: (tone: NotificationTone) => void;
+  onSelectRingtone: (ringtone: RingtoneOption) => void;
   onSelectLang: (code: AppLanguageCode) => void;
   onSelectTheme: (mode: ThemeMode) => void;
   onUpdateName: (name: string) => void;
@@ -26,6 +56,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
   lang,
   themeMode,
+  soundPrefs,
+  onToggleSoundMuted,
+  onToggleVibration,
+  onSelectNotificationTone,
+  onSelectRingtone,
   onSelectLang,
   onSelectTheme,
   onUpdateName,
@@ -188,6 +223,132 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {mode === "system" ? t.themeSystem : mode === "light" ? t.themeLight : t.themeDark}
             </button>
           ))}
+        </div>
+      </div>
+
+      <div className="rounded-3xl bg-white dark:bg-[#12201C] border border-slate-200/70 dark:border-slate-800 p-4 space-y-3.5">
+        <div className="text-sm font-semibold flex items-center gap-2">
+          <Volume2 className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF]" />
+          <span>{t.soundSettingsTitle}</span>
+        </div>
+
+        <button
+          onClick={onToggleSoundMuted}
+          className="flex w-full items-center justify-between rounded-2xl border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-[#1B2E29] transition"
+        >
+          <span className="flex items-center gap-2">
+            {soundPrefs.muted ? (
+              <VolumeX className="h-4 w-4 text-red-500" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF]" />
+            )}
+            <span>{t.muteSoundEffects}</span>
+          </span>
+          <span
+            className={`inline-flex h-6 w-11 items-center rounded-full p-0.5 transition ${
+              soundPrefs.muted ? "bg-[#096E5E] justify-end" : "bg-slate-300 dark:bg-slate-600 justify-start"
+            }`}
+          >
+            <span className="h-5 w-5 rounded-full bg-white shadow-sm" />
+          </span>
+        </button>
+
+        <button
+          onClick={onToggleVibration}
+          className="flex w-full items-center justify-between rounded-2xl border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-[#1B2E29] transition"
+        >
+          <span className="flex items-center gap-2">
+            <Vibrate className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF]" />
+            <span>{t.enableVibration}</span>
+          </span>
+          <span
+            className={`inline-flex h-6 w-11 items-center rounded-full p-0.5 transition ${
+              soundPrefs.vibrationEnabled ? "bg-[#096E5E] justify-end" : "bg-slate-300 dark:bg-slate-600 justify-start"
+            }`}
+          >
+            <span className="h-5 w-5 rounded-full bg-white shadow-sm" />
+          </span>
+        </button>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <BellRing className="h-3.5 w-3.5" />
+            <span>{t.notificationToneLabel}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {NOTIFICATION_TONES.map((tone) => {
+              const label =
+                tone === "horizon"
+                  ? t.toneHorizon
+                  : tone === "crystal"
+                  ? t.toneCrystal
+                  : tone === "breeze"
+                  ? t.toneBreeze
+                  : t.tonePulse;
+              const selected = soundPrefs.notificationTone === tone;
+              return (
+                <button
+                  key={tone}
+                  onClick={() => {
+                    onSelectNotificationTone(tone);
+                    previewNotificationTone(tone);
+                  }}
+                  className={`flex items-center justify-center gap-1 rounded-full border px-3 py-2 text-xs font-medium transition ${
+                    selected
+                      ? "border-[#096E5E] bg-[#D4F2EA] text-[#096E5E] dark:bg-[#144239] dark:text-[#43CFAF]"
+                      : "border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-[#1B2E29]"
+                  }`}
+                >
+                  <Play className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span className="flex items-center gap-1.5">
+              <PhoneCall className="h-3.5 w-3.5" />
+              <span>{t.ringtoneLabel}</span>
+            </span>
+            <button
+              onClick={stopPreview}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] text-[#096E5E] dark:text-[#43CFAF] hover:bg-[#D4F2EA]/50 dark:hover:bg-[#144239]/50"
+            >
+              <Square className="h-3 w-3" />
+              <span>{t.stopPreview}</span>
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {RINGTONE_OPTIONS.map((ring) => {
+              const label =
+                ring === "horizon_ring"
+                  ? t.ringHorizon
+                  : ring === "aurora_ring"
+                  ? t.ringAurora
+                  : t.ringModern;
+              const selected = soundPrefs.ringtone === ring;
+              return (
+                <button
+                  key={ring}
+                  onClick={() => {
+                    onSelectRingtone(ring);
+                    previewRingtone(ring);
+                  }}
+                  className={`flex items-center justify-center gap-1 rounded-full border px-3 py-2 text-xs font-medium transition ${
+                    selected
+                      ? "border-[#096E5E] bg-[#D4F2EA] text-[#096E5E] dark:bg-[#144239] dark:text-[#43CFAF]"
+                      : "border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-[#1B2E29]"
+                  }`}
+                >
+                  <Play className="h-3 w-3 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

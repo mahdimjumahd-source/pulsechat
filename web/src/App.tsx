@@ -8,6 +8,7 @@ import {
   Plus,
   QrCode,
   Search,
+  Sparkles,
   Sun,
   User as UserIcon,
   Users,
@@ -60,9 +61,26 @@ import { ProfileView } from "./components/ProfileView";
 import { QrScannerModal } from "./components/QrScannerModal";
 import { AboutModal, SplashScreen, YouTubeIcon } from "./components/Branding";
 import { WallpaperPickerModal } from "./components/WallpaperPicker";
+import { AiChatView } from "./components/AiChatView";
 import { YOUTUBE_CHANNEL_URL } from "./i18n/translations";
+import {
+  loadSoundPreferences,
+  playAcceptFriend,
+  playClick,
+  playDeclineFriend,
+  playOpenChat,
+  playReceiveMessage,
+  playSendMessage,
+  saveNotificationTone,
+  saveRingtone,
+  saveSoundMuted,
+  saveVibrationEnabled,
+  type NotificationTone,
+  type RingtoneOption,
+  type SoundPreferences,
+} from "./services/soundEffects";
 
-type ActiveTab = "chats" | "friends" | "groups" | "profile";
+type ActiveTab = "chats" | "friends" | "ai" | "groups" | "profile";
 
 const LANG_KEY = "pulsechat_lang";
 const THEME_KEY = "pulsechat_theme";
@@ -117,11 +135,14 @@ export default function App() {
   const [showWallpaper, setShowWallpaper] = useState(false);
   const [wallpaper, setWallpaper] = useState<string>(loadStoredWallpaper);
   const [showSplash, setShowSplash] = useState(true);
+  const [soundPrefs, setSoundPrefs] = useState<SoundPreferences>(loadSoundPreferences);
 
   const [activeCallId, setActiveCallId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const handledInviteRef = useRef(false);
+  const prevUnreadTotalRef = useRef<number | null>(null);
+  const prevIncomingReqCountRef = useRef<number | null>(null);
 
   const t = TRANSLATIONS[lang];
   const isDark = themeMode === "dark" || (themeMode === "system" && systemDark);
@@ -170,6 +191,8 @@ export default function App() {
         setMessages([]);
         setActiveCallId(null);
         handledInviteRef.current = false;
+        prevUnreadTotalRef.current = null;
+        prevIncomingReqCountRef.current = null;
       }
     });
   }, []);
@@ -348,6 +371,33 @@ export default function App() {
     [conversations, me]
   );
 
+  // Play notification chime + short vibration when new unread messages arrive after initial load
+  useEffect(() => {
+    if (!me) return;
+    if (prevUnreadTotalRef.current === null) {
+      prevUnreadTotalRef.current = totalUnread;
+      return;
+    }
+    if (totalUnread > prevUnreadTotalRef.current) {
+      playReceiveMessage();
+    }
+    prevUnreadTotalRef.current = totalUnread;
+  }, [totalUnread, me]);
+
+  // Play notification chime + short vibration when new incoming friend requests arrive
+  useEffect(() => {
+    if (!me) return;
+    const count = incomingRequests.length;
+    if (prevIncomingReqCountRef.current === null) {
+      prevIncomingReqCountRef.current = count;
+      return;
+    }
+    if (count > prevIncomingReqCountRef.current) {
+      playReceiveMessage();
+    }
+    prevIncomingReqCountRef.current = count;
+  }, [incomingRequests.length, me]);
+
   async function runFriendSearch(override?: string) {
     const q = (override ?? friendQuery).trim();
     if (!q) return;
@@ -385,8 +435,37 @@ export default function App() {
     }
   }
 
+  function handleToggleSoundMuted() {
+    setSoundPrefs((prev) => {
+      const next = { ...prev, muted: !prev.muted };
+      saveSoundMuted(next.muted);
+      if (!next.muted) playClick();
+      return next;
+    });
+  }
+
+  function handleToggleVibration() {
+    setSoundPrefs((prev) => {
+      const next = { ...prev, vibrationEnabled: !prev.vibrationEnabled };
+      saveVibrationEnabled(next.vibrationEnabled);
+      playClick();
+      return next;
+    });
+  }
+
+  function handleSelectNotificationTone(tone: NotificationTone) {
+    setSoundPrefs((prev) => ({ ...prev, notificationTone: tone }));
+    saveNotificationTone(tone);
+  }
+
+  function handleSelectRingtone(ringtone: RingtoneOption) {
+    setSoundPrefs((prev) => ({ ...prev, ringtone }));
+    saveRingtone(ringtone);
+  }
+
   async function handleStartChatWithFriend(friend: PublicProfile) {
     if (!me) return;
+    playOpenChat();
     const convId = await openOrCreateDirectConversation(me, friend);
     setSelectedConvId(convId);
     setTab("chats");
@@ -436,7 +515,7 @@ export default function App() {
     );
   }
 
-  const showSidebarOnMobile = !selectedConversation;
+  const showSidebarOnMobile = !selectedConversation || tab === "ai";
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#F5F8F7] text-[#12211D] dark:bg-[#0B1412] dark:text-[#E5F0EC]">
@@ -522,7 +601,7 @@ export default function App() {
         </header>
 
         {/* Scrollable Tab Body */}
-        <div className="flex-1 overflow-y-auto">
+        <div className={`flex-1 ${tab === "ai" ? "overflow-hidden flex flex-col" : "overflow-y-auto"}`}>
           {tab === "chats" && (
             <div className="space-y-3 p-3">
               <div className="flex items-center gap-2">
@@ -596,7 +675,10 @@ export default function App() {
                     return (
                       <button
                         key={conv.id}
-                        onClick={() => setSelectedConvId(conv.id)}
+                        onClick={() => {
+                          playOpenChat();
+                          setSelectedConvId(conv.id);
+                        }}
                         className={`flex w-full items-center gap-3 rounded-2xl p-2.5 text-start transition ${
                           isSelected
                             ? "bg-[#D4F2EA] dark:bg-[#144239]"
@@ -660,13 +742,34 @@ export default function App() {
               allRequests={friendRequests}
               onSendRequest={async (target) => {
                 await sendFriendRequest(me, target);
+                playSendMessage();
                 notify(t.requestSent);
               }}
               onRespondRequest={async (reqId, accept) => {
                 await respondToFriendRequest(reqId, accept);
+                if (accept) playAcceptFriend();
+                else playDeclineFriend();
               }}
               onStartChat={handleStartChatWithFriend}
             />
+          )}
+
+          {tab === "ai" && (
+            <div className="h-full md:hidden flex-1 min-h-0">
+              <AiChatView t={t} lang={lang} />
+            </div>
+          )}
+
+          {tab === "ai" && (
+            <div className="hidden md:flex h-full flex-col items-center justify-center p-6 text-center space-y-3">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#D4F2EA] dark:bg-[#144239] text-[#096E5E] dark:text-[#43CFAF]">
+                <Sparkles className="h-8 w-8" />
+              </div>
+              <h2 className="text-base font-bold">{t.aiWelcomeTitle}</h2>
+              <p className="text-xs text-slate-500 leading-relaxed max-w-xs">
+                {t.aiWelcomeSubtitle}
+              </p>
+            </div>
           )}
 
           {tab === "groups" && (
@@ -676,10 +779,12 @@ export default function App() {
               friends={friends}
               selectedConvId={selectedConvId}
               onSelectGroup={(id) => {
+                playOpenChat();
                 setSelectedConvId(id);
               }}
               onCreateGroup={async (title, members) => {
                 if (!me) return;
+                playSendMessage();
                 const convId = await createGroupConversation(me, title, members);
                 setSelectedConvId(convId);
                 setTab("chats");
@@ -693,6 +798,11 @@ export default function App() {
               user={me}
               lang={lang}
               themeMode={themeMode}
+              soundPrefs={soundPrefs}
+              onToggleSoundMuted={handleToggleSoundMuted}
+              onToggleVibration={handleToggleVibration}
+              onSelectNotificationTone={handleSelectNotificationTone}
+              onSelectRingtone={handleSelectRingtone}
               onSelectLang={handleSelectLanguage}
               onSelectTheme={handleSelectTheme}
               onUpdateName={(name) => {
@@ -707,10 +817,11 @@ export default function App() {
         </div>
 
         {/* Bottom Navigation Bar — Rounded-Rectangle Pill Tabs */}
-        <nav className="mx-2.5 mb-2.5 mt-1 grid grid-cols-4 gap-1.5 rounded-3xl border border-slate-200/80 dark:border-slate-700/70 bg-white dark:bg-[#12201C] p-1.5 shadow-sm">
+        <nav className="mx-2 mb-2.5 mt-1 grid grid-cols-5 gap-1 rounded-3xl border border-slate-200/80 dark:border-slate-700/70 bg-white dark:bg-[#12201C] p-1.5 shadow-sm">
           {[
             { id: "chats" as ActiveTab, label: t.tabChats, icon: MessageCircle, badge: totalUnread },
             { id: "friends" as ActiveTab, label: t.tabFriends, icon: UserIcon, badge: incomingRequests.length },
+            { id: "ai" as ActiveTab, label: t.tabAi, icon: Sparkles, badge: 0 },
             { id: "groups" as ActiveTab, label: t.tabGroups, icon: Users, badge: 0 },
             { id: "profile" as ActiveTab, label: t.tabProfile, icon: QrCode, badge: 0 },
           ].map((item) => {
@@ -719,17 +830,20 @@ export default function App() {
             return (
               <button
                 key={item.id}
-                onClick={() => setTab(item.id)}
-                className={`relative flex flex-col items-center gap-0.5 rounded-2xl py-2.5 px-1 text-[11px] font-medium transition ${
+                onClick={() => {
+                  playClick();
+                  setTab(item.id);
+                }}
+                className={`relative flex flex-col items-center gap-0.5 rounded-2xl py-2 px-0.5 text-[10px] font-medium transition ${
                   active
                     ? "bg-[#D4F2EA] text-[#096E5E] border border-[#096E5E]/30 font-bold dark:bg-[#144239] dark:text-[#43CFAF] dark:border-[#43CFAF]/30"
                     : "bg-[#F5F8F7] text-slate-600 border border-transparent hover:bg-slate-200/70 dark:bg-[#1B2E29]/60 dark:text-slate-300 dark:hover:bg-[#1B2E29]"
                 }`}
               >
                 <Icon className="h-5 w-5" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate max-w-full">{item.label}</span>
                 {item.badge > 0 && (
-                  <span className="absolute top-1 end-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white">
+                  <span className="absolute top-1 end-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white">
                     {item.badge}
                   </span>
                 )}
@@ -739,13 +853,15 @@ export default function App() {
         </nav>
       </aside>
 
-      {/* Main Conversation Pane */}
+      {/* Main Conversation / AI Assistant Pane */}
       <main
         className={`${
-          selectedConversation ? "flex" : "hidden md:flex"
+          selectedConversation && tab !== "ai" ? "flex" : "hidden md:flex"
         } flex-1 flex-col min-w-0 bg-[#F5F8F7] dark:bg-[#0B1412]`}
       >
-        {selectedConversation && me ? (
+        {tab === "ai" ? (
+          <AiChatView t={t} lang={lang} />
+        ) : selectedConversation && me ? (
           <ChatPane
             t={t}
             me={me}

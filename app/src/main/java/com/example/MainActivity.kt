@@ -27,11 +27,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PeopleOutline
@@ -109,7 +111,11 @@ import com.example.ui.screens.IncomingCallBanner
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.QrScannerScreen
 import com.example.ui.screens.conversationPeerUid
+import com.example.audio.NotificationTone
+import com.example.audio.PulseSoundEngine
+import com.example.audio.RingtoneOption
 import com.example.notifications.PulseNotificationHelper
+import com.example.ui.screens.AiChatScreen
 import com.example.ui.theme.PulseChatTheme
 import com.example.util.performSignOut
 import com.google.firebase.Firebase
@@ -123,6 +129,7 @@ private enum class MainTab(val testTag: String) {
     CHATS("tab_chats"),
     FRIENDS("tab_friends"),
     GROUPS("tab_groups"),
+    AI("tab_ai"),
     PROFILE("tab_profile"),
 }
 
@@ -183,6 +190,17 @@ private fun PulseChatRoot(
     val savedLangCode by preferences.languageCode.collectAsStateWithLifecycle(initialValue = "ar")
     val themeMode by preferences.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val chatWallpaper by preferences.chatWallpaper.collectAsStateWithLifecycle(initialValue = "preset:emerald_mist")
+    val soundEffectsMuted by preferences.soundEffectsMuted.collectAsStateWithLifecycle(initialValue = false)
+    val vibrationEnabled by preferences.vibrationEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val notificationToneCode by preferences.notificationTone.collectAsStateWithLifecycle(initialValue = "horizon")
+    val ringtoneCode by preferences.ringtoneOption.collectAsStateWithLifecycle(initialValue = "horizon_ring")
+
+    LaunchedEffect(soundEffectsMuted, vibrationEnabled, notificationToneCode, ringtoneCode) {
+        PulseSoundEngine.soundEffectsMuted = soundEffectsMuted
+        PulseSoundEngine.vibrationEnabled = vibrationEnabled
+        PulseSoundEngine.selectedNotificationTone = NotificationTone.fromCode(notificationToneCode)
+        PulseSoundEngine.selectedRingtone = RingtoneOption.fromCode(ringtoneCode)
+    }
 
     val language = remember(savedLangCode) { AppLanguage.fromCode(savedLangCode) }
     val strings = remember(language) { stringsFor(language) }
@@ -248,6 +266,26 @@ private fun PulseChatRoot(
                         onSelectWallpaper = { value ->
                             scope.launch { preferences.setChatWallpaper(value) }
                         },
+                        soundEffectsMuted = soundEffectsMuted,
+                        vibrationEnabled = vibrationEnabled,
+                        selectedNotificationTone = notificationToneCode,
+                        selectedRingtone = ringtoneCode,
+                        onToggleSoundMuted = { muted ->
+                            PulseSoundEngine.soundEffectsMuted = muted
+                            scope.launch { preferences.setSoundEffectsMuted(muted) }
+                        },
+                        onToggleVibration = { enabled ->
+                            PulseSoundEngine.vibrationEnabled = enabled
+                            scope.launch { preferences.setVibrationEnabled(enabled) }
+                        },
+                        onSelectNotificationTone = { code ->
+                            PulseSoundEngine.selectedNotificationTone = NotificationTone.fromCode(code)
+                            scope.launch { preferences.setNotificationTone(code) }
+                        },
+                        onSelectRingtone = { code ->
+                            PulseSoundEngine.selectedRingtone = RingtoneOption.fromCode(code)
+                            scope.launch { preferences.setRingtoneOption(code) }
+                        },
                         pendingConversationId = pendingConversationId,
                         pendingTargetTab = pendingTargetTab,
                         onConsumeNotificationTarget = onConsumeNotificationTarget,
@@ -273,6 +311,14 @@ private fun AuthenticatedPulseChat(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleTheme: () -> Unit,
     onSelectWallpaper: (String) -> Unit,
+    soundEffectsMuted: Boolean,
+    vibrationEnabled: Boolean,
+    selectedNotificationTone: String,
+    selectedRingtone: String,
+    onToggleSoundMuted: (Boolean) -> Unit,
+    onToggleVibration: (Boolean) -> Unit,
+    onSelectNotificationTone: (String) -> Unit,
+    onSelectRingtone: (String) -> Unit,
     pendingConversationId: String? = null,
     pendingTargetTab: String? = null,
     onConsumeNotificationTarget: () -> Unit = {},
@@ -423,6 +469,7 @@ private fun AuthenticatedPulseChat(
                             notificationId = ("fr_${req.id}").hashCode(),
                             targetTab = PulseNotificationHelper.TAB_FRIENDS,
                         )
+                        PulseSoundEngine.playReceiveMessage(context)
                     }
                 }
             }
@@ -496,6 +543,7 @@ private fun AuthenticatedPulseChat(
                             conversationId = conv.id,
                             targetTab = PulseNotificationHelper.TAB_CHATS,
                         )
+                        PulseSoundEngine.playReceiveMessage(context)
                     }
                 }
             }
@@ -541,9 +589,11 @@ private fun AuthenticatedPulseChat(
                     friends = friends,
                     onBack = { viewModel.selectConversation(null) },
                     onSendText = { text, replyTo ->
+                        PulseSoundEngine.playSendMessage()
                         viewModel.sendTextMessage(activeConversation, text, replyTo)
                     },
                     onSendMedia = { type, label, name, mime, size, b64, replyTo ->
+                        PulseSoundEngine.playSendMessage()
                         viewModel.sendMediaMessage(
                             conversation = activeConversation,
                             type = type,
@@ -583,6 +633,7 @@ private fun AuthenticatedPulseChat(
                         MainTab.CHATS -> strings.appName
                         MainTab.FRIENDS -> strings.tabFriends
                         MainTab.GROUPS -> strings.tabGroups
+                        MainTab.AI -> strings.aiWelcomeTitle
                         MainTab.PROFILE -> strings.profileTitle
                     }
 
@@ -662,6 +713,7 @@ private fun AuthenticatedPulseChat(
                                                 MainTab.CHATS -> strings.tabChats
                                                 MainTab.FRIENDS -> strings.tabFriends
                                                 MainTab.GROUPS -> strings.tabGroups
+                                                MainTab.AI -> strings.tabAi
                                                 MainTab.PROFILE -> strings.tabProfile
                                             }
                                             val badgeCount = when (tab) {
@@ -685,7 +737,10 @@ private fun AuthenticatedPulseChat(
                                                     .weight(1f)
                                                     .heightIn(min = 56.dp)
                                                     .clip(RoundedCornerShape(16.dp))
-                                                    .clickable { currentTab = tab }
+                                                    .clickable {
+                                                        PulseSoundEngine.playClick()
+                                                        currentTab = tab
+                                                    }
                                                     .testTag(tab.testTag),
                                             ) {
                                                 Column(
@@ -743,6 +798,7 @@ private fun AuthenticatedPulseChat(
                                             MainTab.CHATS -> strings.tabChats
                                             MainTab.FRIENDS -> strings.tabFriends
                                             MainTab.GROUPS -> strings.tabGroups
+                                            MainTab.AI -> strings.tabAi
                                             MainTab.PROFILE -> strings.tabProfile
                                         }
                                         val badgeCount = when (tab) {
@@ -752,7 +808,10 @@ private fun AuthenticatedPulseChat(
                                         }
                                         NavigationRailItem(
                                             selected = selected,
-                                            onClick = { currentTab = tab },
+                                            onClick = {
+                                                PulseSoundEngine.playClick()
+                                                currentTab = tab
+                                            },
                                             icon = {
                                                 TabIconWithBadge(
                                                     tab = tab,
@@ -784,13 +843,21 @@ private fun AuthenticatedPulseChat(
                                                 conversations = directAndGroupChats,
                                                 friends = friends,
                                                 onOpenConversation = { conv ->
+                                                    PulseSoundEngine.playOpenChat()
                                                     viewModel.selectConversation(conv.id)
                                                 },
                                                 onStartDirectChat = { friend ->
+                                                    PulseSoundEngine.playOpenChat()
                                                     viewModel.openDirectChat(friend) {}
                                                 },
-                                                onNavigateToFriends = { currentTab = MainTab.FRIENDS },
-                                                onOpenQrScanner = { showQrScanner = true },
+                                                onNavigateToFriends = {
+                                                    PulseSoundEngine.playClick()
+                                                    currentTab = MainTab.FRIENDS
+                                                },
+                                                onOpenQrScanner = {
+                                                    PulseSoundEngine.playClick()
+                                                    showQrScanner = true
+                                                },
                                             )
                                             MainTab.FRIENDS -> FriendsScreen(
                                                 currentUserId = currentUserId,
@@ -803,30 +870,50 @@ private fun AuthenticatedPulseChat(
                                                 onClearSearch = { viewModel.clearSearch() },
                                                 onSendRequest = { target ->
                                                     viewModel.sendFriendRequest(target) { ok ->
-                                                        if (ok) viewModel.postFeedback(strings.requestSent)
+                                                        if (ok) {
+                                                            PulseSoundEngine.playSendMessage()
+                                                            viewModel.postFeedback(strings.requestSent)
+                                                        }
                                                     }
                                                 },
                                                 onRespondRequest = { reqId, accept ->
+                                                    if (accept) PulseSoundEngine.playAcceptFriend()
+                                                    else PulseSoundEngine.playDeclineFriend()
                                                     viewModel.respondToRequest(reqId, accept)
                                                 },
                                                 onStartChat = { friend ->
+                                                    PulseSoundEngine.playOpenChat()
                                                     viewModel.openDirectChat(friend) {}
                                                 },
-                                                onOpenQrScanner = { showQrScanner = true },
+                                                onOpenQrScanner = {
+                                                    PulseSoundEngine.playClick()
+                                                    showQrScanner = true
+                                                },
                                             )
                                             MainTab.GROUPS -> GroupsScreen(
                                                 groups = groups,
                                                 friends = friends,
                                                 onOpenGroup = { grp ->
+                                                    PulseSoundEngine.playOpenChat()
                                                     viewModel.selectConversation(grp.id)
                                                 },
                                                 onCreateGroup = { title, members ->
+                                                    PulseSoundEngine.playSendMessage()
                                                     viewModel.createGroup(title, members) {}
                                                 },
                                             )
+                                            MainTab.AI -> AiChatScreen()
                                             MainTab.PROFILE -> ProfileScreen(
                                                 user = userPrivate,
                                                 themeMode = themeMode,
+                                                soundEffectsMuted = soundEffectsMuted,
+                                                vibrationEnabled = vibrationEnabled,
+                                                selectedNotificationTone = selectedNotificationTone,
+                                                selectedRingtone = selectedRingtone,
+                                                onToggleSoundMuted = onToggleSoundMuted,
+                                                onToggleVibration = onToggleVibration,
+                                                onSelectNotificationTone = onSelectNotificationTone,
+                                                onSelectRingtone = onSelectRingtone,
                                                 onSelectLanguage = { newLang ->
                                                     onSelectLanguage(newLang)
                                                     viewModel.updateLanguagePreference(newLang.code)
@@ -904,12 +991,16 @@ private fun TabIconWithBadge(
         MainTab.CHATS -> if (selected) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline
         MainTab.FRIENDS -> if (selected) Icons.Filled.People else Icons.Outlined.PeopleOutline
         MainTab.GROUPS -> if (selected) Icons.Filled.Groups else Icons.Outlined.Groups
+        MainTab.AI -> if (selected) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome
         MainTab.PROFILE -> if (selected) Icons.Filled.Person else Icons.Outlined.PersonOutline
     }
     if (badgeCount > 0) {
         BadgedBox(
             badge = {
-                Badge {
+                Badge(
+                    containerColor = androidx.compose.ui.graphics.Color(0xFFD93025),
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                ) {
                     Text(if (badgeCount > 99) "99+" else badgeCount.toString())
                 }
             }

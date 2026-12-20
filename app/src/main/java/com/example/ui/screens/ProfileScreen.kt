@@ -32,7 +32,12 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RingVolume
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,6 +67,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.audio.NotificationTone
+import com.example.audio.PulseSoundEngine
+import com.example.audio.RingtoneOption
 import com.example.data.ThemeMode
 import com.example.data.UserPrivate
 import com.example.i18n.AppLanguage
@@ -75,6 +84,14 @@ import com.example.util.QrUtils
 fun ProfileScreen(
     user: UserPrivate?,
     themeMode: ThemeMode,
+    soundEffectsMuted: Boolean,
+    vibrationEnabled: Boolean,
+    selectedNotificationTone: String,
+    selectedRingtone: String,
+    onToggleSoundMuted: (Boolean) -> Unit,
+    onToggleVibration: (Boolean) -> Unit,
+    onSelectNotificationTone: (String) -> Unit,
+    onSelectRingtone: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onUpdateDisplayName: (String) -> Unit,
@@ -362,6 +379,124 @@ fun ProfileScreen(
                             label = { Text(strings.themeDark) },
                             modifier = Modifier.weight(1f),
                         )
+                    }
+                }
+            }
+        }
+
+        // Sound Effects, Notification Tone, Ringtone & Vibration card
+        item {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(strings.soundSettingsTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                if (soundEffectsMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.muteSoundEffects, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Switch(
+                            checked = soundEffectsMuted,
+                            onCheckedChange = { onToggleSoundMuted(it) },
+                            modifier = Modifier.testTag("mute_sounds_switch"),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                Icons.Filled.Vibration,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.enableVibration, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Switch(
+                            checked = vibrationEnabled,
+                            onCheckedChange = { onToggleVibration(it) },
+                            modifier = Modifier.testTag("vibration_switch"),
+                        )
+                    }
+
+                    Text(strings.notificationToneLabel, style = MaterialTheme.typography.labelLarge)
+                    NotificationTone.entries.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            pair.forEach { tone ->
+                                val toneName = when (tone) {
+                                    NotificationTone.HORIZON -> strings.toneHorizon
+                                    NotificationTone.CRYSTAL -> strings.toneCrystal
+                                    NotificationTone.BREEZE -> strings.toneBreeze
+                                    NotificationTone.PULSE -> strings.tonePulse
+                                }
+                                FilterChip(
+                                    selected = selectedNotificationTone == tone.code,
+                                    onClick = {
+                                        onSelectNotificationTone(tone.code)
+                                        PulseSoundEngine.previewNotificationTone(context, tone)
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    },
+                                    label = { Text(toneName, maxLines = 1) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
+                    Text(strings.ringtoneLabel, style = MaterialTheme.typography.labelLarge)
+                    RingtoneOption.entries.forEach { ring ->
+                        val ringName = when (ring) {
+                            RingtoneOption.HORIZON -> strings.ringHorizon
+                            RingtoneOption.AURORA -> strings.ringAurora
+                            RingtoneOption.MODERN -> strings.ringModern
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = selectedRingtone == ring.code,
+                                onClick = {
+                                    onSelectRingtone(ring.code)
+                                    PulseSoundEngine.previewRingtone(context, ring)
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.RingVolume, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(ringName, maxLines = 1) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { PulseSoundEngine.stopPreview() }) {
+                                Text(strings.stopPreview)
+                            }
+                        }
                     }
                 }
             }
