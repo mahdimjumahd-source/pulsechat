@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private owner-only user account profile including PII such as email and preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "accountId": { "type": "string", "description": "Unique generated account ID (PX-XXXXXX)." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "User email address (PII, owner-only)." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "language": { "type": "string", "enum": ["ar", "en", "zh", "es", "ru", "fr", "tr"] },
+        "themeMode": { "type": "string", "enum": ["system", "light", "dark"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "accountId", "displayName", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII searchable public directory profile for friend discovery and real-time presence.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "accountId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "displayNameLower": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "online": { "type": "boolean" },
+        "lastSeen": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "accountId", "displayName", "displayNameLower", "online", "lastSeen", "createdAt", "updatedAt"]
+    },
+    "AccountIdEntry": {
+      "title": "AccountIdEntry",
+      "description": "Unique reservation document mapping PX-XXXXXX account ID to userId.",
+      "type": "object",
+      "properties": {
+        "accountId": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["accountId", "userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friend request or accepted friendship between two authenticated users.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string" },
+        "toUid": { "type": "string" },
+        "fromAccountId": { "type": "string" },
+        "fromName": { "type": "string" },
+        "fromPhotoUrl": { "type": "string" },
+        "toAccountId": { "type": "string" },
+        "toName": { "type": "string" },
+        "toPhotoUrl": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["fromUid", "toUid", "fromAccountId", "fromName", "toAccountId", "toName", "participantUids", "status", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct or group conversation metadata.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["direct", "group"] },
+        "title": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "memberNames": { "type": "object" },
+        "memberPhotos": { "type": "object" },
+        "memberAccountIds": { "type": "object" },
+        "createdBy": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageType": { "type": "string" },
+        "lastMessageSenderId": { "type": "string" },
+        "lastMessageSenderName": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "unreadCounts": { "type": "object" },
+        "typingUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["type", "memberUids", "adminUids", "memberNames", "memberAccountIds", "createdBy", "lastMessageText", "lastMessageType", "lastMessageSenderId", "lastMessageSenderName", "lastMessageAt", "unreadCounts", "typingUids", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Individual chat message with denormalized memberUids for rule evaluation.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAccountId": { "type": "string" },
+        "type": { "type": "string", "enum": ["text", "image", "file", "voice", "system"] },
+        "text": { "type": "string" },
+        "mediaName": { "type": "string" },
+        "mediaMimeType": { "type": "string" },
+        "mediaSizeBytes": { "type": "integer" },
+        "mediaDataBase64": { "type": "string" },
+        "replyToMessageId": { "type": "string" },
+        "replyToSenderName": { "type": "string" },
+        "replyToText": { "type": "string" },
+        "deliveredToUids": { "type": "array" },
+        "readByUids": { "type": "array" },
+        "deletedForAll": { "type": "boolean" },
+        "deletedForUids": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["conversationId", "senderId", "senderName", "senderAccountId", "type", "text", "deliveredToUids", "readByUids", "deletedForAll", "deletedForUids", "memberUids", "createdAt", "updatedAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "Real-time voice and video call signaling session between two users.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "callerId": { "type": "string" },
+        "callerName": { "type": "string" },
+        "callerAccountId": { "type": "string" },
+        "callerPhotoUrl": { "type": "string" },
+        "calleeId": { "type": "string" },
+        "calleeName": { "type": "string" },
+        "calleeAccountId": { "type": "string" },
+        "calleePhotoUrl": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "type": { "type": "string", "enum": ["voice", "video"] },
+        "status": { "type": "string", "enum": ["ringing", "accepted", "declined", "ended", "missed"] },
+        "offerSdp": { "type": "string" },
+        "answerSdp": { "type": "string" },
+        "screenSharingUid": { "type": "string" },
+        "screenSharingName": { "type": "string" },
+        "callerCandidates": { "type": "array" },
+        "calleeCandidates": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["conversationId", "callerId", "callerName", "callerAccountId", "calleeId", "calleeName", "calleeAccountId", "participantUids", "type", "status", "callerCandidates", "calleeCandidates", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Owner-only private profile document."
+    },
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Non-PII public profile directory with real-time presence."
+    },
+    "/accountIds/{accountId}": {
+      "schema": { "$ref": "#/entities/AccountIdEntry" },
+      "description": "Unique account ID reservation for exact PX-XXXXXX lookups."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Pending requests and accepted friendships between users."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Direct and group chat metadata."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Chat messages with denormalized memberUids."
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "Voice and video call signaling documents."
+    }
+  }
+}

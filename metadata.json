@@ -1,0 +1,6 @@
+{
+  "name": "PulseChat",
+  "description": "Multilingual real-time messaging app with QR friend discovery, group chats, voice/video calls, and RTL Arabic support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

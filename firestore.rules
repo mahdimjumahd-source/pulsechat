@@ -1,0 +1,400 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAccountId(accountId) {
+      return accountId is string && accountId.matches('^PX-[0-9]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidUserPrivate(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidAccountId(data.accountId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isValidOptionalString(data, 'email', 160) &&
+             isValidOptionalString(data, 'photoUrl', 600) &&
+             (!('language' in data) || data.language in ['ar', 'en', 'zh', 'es', 'ru', 'fr', 'tr']) &&
+             (!('themeMode' in data) || data.themeMode in ['system', 'light', 'dark']) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidAccountId(data.accountId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.displayNameLower is string && data.displayNameLower.size() >= 1 && data.displayNameLower.size() <= 80 &&
+             isValidOptionalString(data, 'photoUrl', 600) &&
+             data.online is bool &&
+             isValidTimestamp(data.lastSeen) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAccountIdEntry(data) {
+      return isValidAccountId(data.accountId) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isValidOptionalString(data, 'photoUrl', 600) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFriendRequest(data) {
+      return data.fromUid is string && data.fromUid.size() >= 1 && data.fromUid.size() <= 128 &&
+             data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 &&
+             data.fromUid != data.toUid &&
+             isValidAccountId(data.fromAccountId) &&
+             isValidAccountId(data.toAccountId) &&
+             data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 80 &&
+             data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 80 &&
+             isValidOptionalString(data, 'fromPhotoUrl', 600) &&
+             isValidOptionalString(data, 'toPhotoUrl', 600) &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.participantUids[0] is string && data.participantUids[1] is string &&
+             data.status in ['pending', 'accepted', 'rejected'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConversation(data) {
+      return data.type in ['direct', 'group'] &&
+             isValidOptionalString(data, 'title', 80) &&
+             isValidOptionalString(data, 'photoUrl', 600) &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
+             data.memberUids[0] is string &&
+             data.adminUids is list && data.adminUids.size() <= 20 &&
+             (data.adminUids.size() == 0 || data.adminUids[0] is string) &&
+             data.memberNames is map &&
+             (!('memberPhotos' in data) || data.memberPhotos is map) &&
+             data.memberAccountIds is map &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.lastMessageText is string && data.lastMessageText.size() <= 500 &&
+             data.lastMessageType is string && data.lastMessageType.size() <= 20 &&
+             data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128 &&
+             data.lastMessageSenderName is string && data.lastMessageSenderName.size() <= 80 &&
+             isValidTimestamp(data.lastMessageAt) &&
+             data.unreadCounts is map &&
+             data.typingUids is list && data.typingUids.size() <= 50 &&
+             (data.typingUids.size() == 0 || data.typingUids[0] is string) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data) {
+      return data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
+             data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             isValidAccountId(data.senderAccountId) &&
+             data.type in ['text', 'image', 'file', 'voice', 'system'] &&
+             data.text is string && data.text.size() <= 4000 &&
+             isValidOptionalString(data, 'mediaName', 180) &&
+             isValidOptionalString(data, 'mediaMimeType', 100) &&
+             (!('mediaSizeBytes' in data) || (data.mediaSizeBytes is int && data.mediaSizeBytes >= 0 && data.mediaSizeBytes <= 25000000)) &&
+             isValidOptionalString(data, 'mediaDataBase64', 500000) &&
+             isValidOptionalString(data, 'replyToMessageId', 128) &&
+             isValidOptionalString(data, 'replyToSenderName', 80) &&
+             isValidOptionalString(data, 'replyToText', 300) &&
+             data.deliveredToUids is list && data.deliveredToUids.size() <= 50 &&
+             (data.deliveredToUids.size() == 0 || data.deliveredToUids[0] is string) &&
+             data.readByUids is list && data.readByUids.size() <= 50 &&
+             (data.readByUids.size() == 0 || data.readByUids[0] is string) &&
+             data.deletedForAll is bool &&
+             data.deletedForUids is list && data.deletedForUids.size() <= 50 &&
+             (data.deletedForUids.size() == 0 || data.deletedForUids[0] is string) &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
+             data.memberUids[0] is string &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCall(data) {
+      return data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
+             data.callerId is string && data.callerId.size() >= 1 && data.callerId.size() <= 128 &&
+             data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 80 &&
+             isValidAccountId(data.callerAccountId) &&
+             isValidOptionalString(data, 'callerPhotoUrl', 600) &&
+             data.calleeId is string && data.calleeId.size() >= 1 && data.calleeId.size() <= 128 &&
+             data.calleeName is string && data.calleeName.size() >= 1 && data.calleeName.size() <= 80 &&
+             isValidAccountId(data.calleeAccountId) &&
+             isValidOptionalString(data, 'calleePhotoUrl', 600) &&
+             data.callerId != data.calleeId &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.participantUids[0] is string && data.participantUids[1] is string &&
+             data.type in ['voice', 'video'] &&
+             data.status in ['ringing', 'accepted', 'declined', 'ended', 'missed'] &&
+             isValidOptionalString(data, 'offerSdp', 16000) &&
+             isValidOptionalString(data, 'answerSdp', 16000) &&
+             isValidOptionalString(data, 'screenSharingUid', 128) &&
+             isValidOptionalString(data, 'screenSharingName', 80) &&
+             data.callerCandidates is list && data.callerCandidates.size() <= 50 &&
+             (data.callerCandidates.size() == 0 || data.callerCandidates[0] is string) &&
+             data.calleeCandidates is list && data.calleeCandidates.size() <= 50 &&
+             (data.calleeCandidates.size() == 0 || data.calleeCandidates[0] is string) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- 1. PRIVATE USER PROFILES (PII isolated, owner-only) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserPrivate(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'accountId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'accountId', 'displayName', 'email', 'photoUrl', 'language', 'themeMode', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidUserPrivate(incoming()) &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().accountId == existing().accountId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'language', 'themeMode', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- 2. PUBLIC DIRECTORY PROFILES (Non-PII, searchable by name prefix) ---
+    match /profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && request.query.limit <= 20 && resource.data.displayNameLower >= "";
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidPublicProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'accountId', 'displayName', 'displayNameLower', 'online', 'lastSeen', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'accountId', 'displayName', 'displayNameLower', 'photoUrl', 'online', 'lastSeen', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidPublicProfile(incoming()) &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().accountId == existing().accountId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'displayNameLower', 'photoUrl', 'online', 'lastSeen', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- 3. UNIQUE ACCOUNT ID LOOKUP (Exact get only, no listing) ---
+    match /accountIds/{accountId} {
+      allow get: if isSignedIn() && isValidAccountId(accountId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidAccountId(accountId) &&
+                       isValidAccountIdEntry(incoming()) &&
+                       incoming().accountId == accountId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['accountId', 'userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['accountId', 'userId', 'displayName', 'photoUrl', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidAccountIdEntry(incoming()) &&
+                       isValidAccountId(accountId) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().accountId == existing().accountId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidAccountId(accountId) &&
+                       existing().userId == request.auth.uid;
+    }
+
+    // --- 4. FRIEND REQUESTS & ACCEPTED FRIENDSHIPS ---
+    match /friendRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidFriendRequest(incoming()) &&
+                       incoming().fromUid == request.auth.uid &&
+                       request.auth.uid in incoming().participantUids &&
+                       incoming().toUid in incoming().participantUids &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['fromUid', 'toUid', 'fromAccountId', 'fromName', 'toAccountId', 'toName', 'participantUids', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['fromUid', 'toUid', 'fromAccountId', 'fromName', 'fromPhotoUrl', 'toAccountId', 'toName', 'toPhotoUrl', 'participantUids', 'status', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidFriendRequest(incoming()) &&
+                       isValidId(requestId) &&
+                       request.auth.uid == existing().toUid &&
+                       existing().status == 'pending' &&
+                       incoming().status in ['accepted', 'rejected'] &&
+                       incoming().fromUid == existing().fromUid &&
+                       incoming().toUid == existing().toUid &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(requestId) && request.auth.uid in existing().participantUids;
+    }
+
+    // --- 5. CONVERSATIONS (Direct & Group) ---
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(conversationId) &&
+                       isValidConversation(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll(['type', 'memberUids', 'adminUids', 'memberNames', 'memberAccountIds', 'createdBy', 'lastMessageText', 'lastMessageType', 'lastMessageSenderId', 'lastMessageSenderName', 'lastMessageAt', 'unreadCounts', 'typingUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['type', 'title', 'photoUrl', 'memberUids', 'adminUids', 'memberNames', 'memberPhotos', 'memberAccountIds', 'createdBy', 'lastMessageText', 'lastMessageType', 'lastMessageSenderId', 'lastMessageSenderName', 'lastMessageAt', 'unreadCounts', 'typingUids', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidConversation(incoming()) &&
+                       isValidId(conversationId) &&
+                       request.auth.uid in existing().memberUids &&
+                       incoming().type == existing().type &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Send message preview / typing / mark read
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'lastMessageText', 'lastMessageType', 'lastMessageSenderId',
+                           'lastMessageSenderName', 'lastMessageAt', 'unreadCounts',
+                           'typingUids', 'memberNames', 'memberPhotos', 'updatedAt'
+                         ]) ||
+                         // Action 2: Group admin manages title, photo, members, admins
+                         (existing().type == 'group' &&
+                          request.auth.uid in existing().adminUids &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'photoUrl', 'memberUids', 'adminUids',
+                            'memberNames', 'memberPhotos', 'memberAccountIds',
+                            'unreadCounts', 'updatedAt'
+                          ])) ||
+                         // Action 3: Group member leaves
+                         (existing().type == 'group' &&
+                          !(request.auth.uid in incoming().memberUids) &&
+                          incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'memberUids', 'adminUids', 'memberNames', 'memberPhotos',
+                            'memberAccountIds', 'unreadCounts', 'typingUids', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(conversationId) && request.auth.uid in existing().adminUids;
+
+      // --- 6. MESSAGES SUBCOLLECTION ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(conversationId) &&
+                         isValidId(messageId) &&
+                         isValidMessage(incoming()) &&
+                         incoming().conversationId == conversationId &&
+                         incoming().senderId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['conversationId', 'senderId', 'senderName', 'senderAccountId', 'type', 'text', 'deliveredToUids', 'readByUids', 'deletedForAll', 'deletedForUids', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['conversationId', 'senderId', 'senderName', 'senderAccountId', 'type', 'text', 'mediaName', 'mediaMimeType', 'mediaSizeBytes', 'mediaDataBase64', 'replyToMessageId', 'replyToSenderName', 'replyToText', 'deliveredToUids', 'readByUids', 'deletedForAll', 'deletedForUids', 'memberUids', 'createdAt', 'updatedAt']);
+
+        allow update: if isSignedIn() &&
+                         isValidMessage(incoming()) &&
+                         isValidId(conversationId) &&
+                         isValidId(messageId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().conversationId == existing().conversationId &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().memberUids == existing().memberUids &&
+                         incoming().createdAt == existing().createdAt && (
+                           // Action 1: Member updates delivery/read receipts or deletes for self
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'deliveredToUids', 'readByUids', 'deletedForUids', 'updatedAt'
+                           ]) ||
+                           // Action 2: Sender deletes message for everyone
+                           (existing().senderId == request.auth.uid &&
+                            incoming().deletedForAll == true &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'deletedForAll', 'text', 'mediaDataBase64', 'mediaName', 'updatedAt'
+                            ]))
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(conversationId) &&
+                         isValidId(messageId) &&
+                         existing().senderId == request.auth.uid;
+      }
+    }
+
+    // --- 7. REAL-TIME VOICE / VIDEO CALL SIGNALING ---
+    match /calls/{callId} {
+      allow get: if isSignedIn() && isValidId(callId) && request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(callId) &&
+                       isValidCall(incoming()) &&
+                       incoming().callerId == request.auth.uid &&
+                       request.auth.uid in incoming().participantUids &&
+                       incoming().calleeId in incoming().participantUids &&
+                       incoming().status == 'ringing' &&
+                       incoming().keys().hasAll(['conversationId', 'callerId', 'callerName', 'callerAccountId', 'calleeId', 'calleeName', 'calleeAccountId', 'participantUids', 'type', 'status', 'callerCandidates', 'calleeCandidates', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['conversationId', 'callerId', 'callerName', 'callerAccountId', 'callerPhotoUrl', 'calleeId', 'calleeName', 'calleeAccountId', 'calleePhotoUrl', 'participantUids', 'type', 'status', 'offerSdp', 'answerSdp', 'screenSharingUid', 'screenSharingName', 'callerCandidates', 'calleeCandidates', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidCall(incoming()) &&
+                       isValidId(callId) &&
+                       request.auth.uid in existing().participantUids &&
+                       existing().status in ['ringing', 'accepted'] &&
+                       incoming().callerId == existing().callerId &&
+                       incoming().calleeId == existing().calleeId &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().conversationId == existing().conversationId &&
+                       incoming().type == existing().type &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'offerSdp', 'answerSdp', 'screenSharingUid', 'screenSharingName', 'callerCandidates', 'calleeCandidates', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(callId) && request.auth.uid in existing().participantUids;
+    }
+  }
+}

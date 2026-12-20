@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html[dir="rtl"] body {
+    font-family: "Cairo", system-ui, sans-serif;
+  }
+  html[dir="ltr"] body {
+    font-family: "Plus Jakarta Sans", "Cairo", system-ui, sans-serif;
+  }
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(9, 110, 94, 0.25) transparent;
+}
