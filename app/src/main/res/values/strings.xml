@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">PulseChat</string>
+    <string name="notification_channel_name">PulseChat</string>
+    <string name="notification_channel_description">Messages, friend requests, and calls</string>
 </resources>

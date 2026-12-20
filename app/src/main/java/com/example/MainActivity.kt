@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -108,12 +109,14 @@ import com.example.ui.screens.IncomingCallBanner
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.QrScannerScreen
 import com.example.ui.screens.conversationPeerUid
+import com.example.notifications.PulseNotificationHelper
 import com.example.ui.theme.PulseChatTheme
 import com.example.util.performSignOut
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.launch
 
 private enum class MainTab(val testTag: String) {
@@ -124,18 +127,58 @@ private enum class MainTab(val testTag: String) {
 }
 
 class MainActivity : ComponentActivity() {
+    private val pendingConversationId = mutableStateOf<String?>(null)
+    private val pendingTargetTab = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        PulseNotificationHelper.createNotificationChannels(applicationContext)
+        extractNotificationTarget(intent)
+        try {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    PulseNotificationHelper.saveFcmToken(applicationContext, token)
+                }
+            }
+        } catch (_: Exception) {
+            // Safe fallback if Play Services / FCM is unavailable on device
+        }
         val preferences = AppPreferences(applicationContext)
         setContent {
-            PulseChatRoot(preferences = preferences)
+            PulseChatRoot(
+                preferences = preferences,
+                pendingConversationId = pendingConversationId.value,
+                pendingTargetTab = pendingTargetTab.value,
+                onConsumeNotificationTarget = {
+                    pendingConversationId.value = null
+                    pendingTargetTab.value = null
+                },
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractNotificationTarget(intent)
+    }
+
+    private fun extractNotificationTarget(intent: Intent?) {
+        val convId = intent?.getStringExtra(PulseNotificationHelper.EXTRA_CONVERSATION_ID)
+        val tab = intent?.getStringExtra(PulseNotificationHelper.EXTRA_TARGET_TAB)
+        if (!convId.isNullOrBlank()) pendingConversationId.value = convId
+        if (!tab.isNullOrBlank()) pendingTargetTab.value = tab
     }
 }
 
 @Composable
-private fun PulseChatRoot(preferences: AppPreferences) {
+private fun PulseChatRoot(
+    preferences: AppPreferences,
+    pendingConversationId: String? = null,
+    pendingTargetTab: String? = null,
+    onConsumeNotificationTarget: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     val savedLangCode by preferences.languageCode.collectAsStateWithLifecycle(initialValue = "ar")
     val themeMode by preferences.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
@@ -205,6 +248,9 @@ private fun PulseChatRoot(preferences: AppPreferences) {
                         onSelectWallpaper = { value ->
                             scope.launch { preferences.setChatWallpaper(value) }
                         },
+                        pendingConversationId = pendingConversationId,
+                        pendingTargetTab = pendingTargetTab,
+                        onConsumeNotificationTarget = onConsumeNotificationTarget,
                     )
                 }
             }
@@ -227,6 +273,9 @@ private fun AuthenticatedPulseChat(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleTheme: () -> Unit,
     onSelectWallpaper: (String) -> Unit,
+    pendingConversationId: String? = null,
+    pendingTargetTab: String? = null,
+    onConsumeNotificationTarget: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -254,12 +303,20 @@ private fun AuthenticatedPulseChat(
         },
     )
 
+    var isAppInForeground by remember { mutableStateOf(true) }
+
     // Real-time online/offline presence tied to Activity lifecycle
     DisposableEffect(lifecycleOwner, currentUserId) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> viewModel.setPresence(true)
-                Lifecycle.Event.ON_STOP -> viewModel.setPresence(false)
+                Lifecycle.Event.ON_RESUME -> {
+                    isAppInForeground = true
+                    viewModel.setPresence(true)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isAppInForeground = false
+                    viewModel.setPresence(false)
+                }
                 else -> Unit
             }
         }
@@ -327,6 +384,123 @@ private fun AuthenticatedPulseChat(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Navigate directly to the conversation/tab when user taps a notification
+    LaunchedEffect(pendingConversationId, pendingTargetTab) {
+        if (!pendingConversationId.isNullOrBlank()) {
+            currentTab = MainTab.CHATS
+            viewModel.selectConversation(pendingConversationId)
+            onConsumeNotificationTarget()
+        } else if (pendingTargetTab == PulseNotificationHelper.TAB_FRIENDS) {
+            viewModel.selectConversation(null)
+            currentTab = MainTab.FRIENDS
+            onConsumeNotificationTarget()
+        } else if (pendingTargetTab == PulseNotificationHelper.TAB_CHATS) {
+            currentTab = MainTab.CHATS
+            onConsumeNotificationTarget()
+        }
+    }
+
+    // Track already-seen items so we only notify on genuinely new events after initial sync
+    var requestsInitialized by remember { mutableStateOf(false) }
+    val seenFriendRequestIds = remember { mutableSetOf<String>() }
+    LaunchedEffect(requestsState) {
+        if (requestsState is UiState.Success) {
+            val list = (requestsState as UiState.Success<List<FriendRequest>>).data
+            val incomingPending = list.filter {
+                it.status == FriendRequest.STATUS_PENDING && it.toUid == currentUserId
+            }
+            if (!requestsInitialized) {
+                seenFriendRequestIds.addAll(incomingPending.map { it.id })
+                requestsInitialized = true
+            } else {
+                incomingPending.forEach { req ->
+                    if (seenFriendRequestIds.add(req.id)) {
+                        PulseNotificationHelper.showNotification(
+                            context = context,
+                            title = req.fromName.ifBlank { strings.appName },
+                            body = strings.incomingRequests,
+                            notificationId = ("fr_${req.id}").hashCode(),
+                            targetTab = PulseNotificationHelper.TAB_FRIENDS,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    var callsInitialized by remember { mutableStateOf(false) }
+    val seenCallIds = remember { mutableSetOf<String>() }
+    LaunchedEffect(callsState) {
+        if (callsState is UiState.Success) {
+            val list = (callsState as UiState.Success<List<CallSession>>).data
+            val ringing = list.filter {
+                it.status == CallSession.STATUS_RINGING &&
+                    it.calleeId == currentUserId &&
+                    it.id != activeCallId
+            }
+            if (!callsInitialized) {
+                seenCallIds.addAll(ringing.map { it.id })
+                callsInitialized = true
+            } else {
+                ringing.forEach { call ->
+                    if (seenCallIds.add(call.id)) {
+                        val body = if (call.type == CallSession.TYPE_VIDEO) {
+                            strings.incomingVideoCall
+                        } else {
+                            strings.incomingVoiceCall
+                        }
+                        PulseNotificationHelper.showNotification(
+                            context = context,
+                            title = call.callerName.ifBlank { strings.appName },
+                            body = body,
+                            notificationId = ("call_${call.id}").hashCode(),
+                            conversationId = call.conversationId.ifBlank { null },
+                            isCall = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    var conversationsInitialized by remember { mutableStateOf(false) }
+    val lastUnreadByConversation = remember { mutableMapOf<String, Long>() }
+    LaunchedEffect(conversationsState, selectedConversationId, isAppInForeground) {
+        if (conversationsState is UiState.Success) {
+            val list = (conversationsState as UiState.Success<List<Conversation>>).data
+            if (!conversationsInitialized) {
+                list.forEach { conv ->
+                    lastUnreadByConversation[conv.id] = conv.unreadCounts[currentUserId] ?: 0L
+                }
+                conversationsInitialized = true
+            } else {
+                list.forEach { conv ->
+                    val newUnread = conv.unreadCounts[currentUserId] ?: 0L
+                    val prevUnread = lastUnreadByConversation[conv.id] ?: 0L
+                    lastUnreadByConversation[conv.id] = newUnread
+                    val isCurrentlyViewing = isAppInForeground && selectedConversationId == conv.id
+                    if (newUnread > prevUnread &&
+                        conv.lastMessageSenderId != currentUserId &&
+                        !isCurrentlyViewing
+                    ) {
+                        val title = conv.lastMessageSenderName.ifBlank {
+                            conv.title.ifBlank { strings.appName }
+                        }
+                        val body = conv.lastMessageText.ifBlank { strings.appName }
+                        PulseNotificationHelper.showNotification(
+                            context = context,
+                            title = title,
+                            body = body,
+                            notificationId = conv.id.hashCode(),
+                            conversationId = conv.id,
+                            targetTab = PulseNotificationHelper.TAB_CHATS,
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     LaunchedEffect(feedbackMessage) {
         feedbackMessage?.let { msg ->
