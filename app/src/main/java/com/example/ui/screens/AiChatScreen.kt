@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +28,9 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -63,19 +65,23 @@ import com.example.ai.AiChatMessage
 import com.example.ai.AiChatSession
 import com.example.ai.AiChatStore
 import com.example.ai.AiRepository
-import com.example.ai.PlaceholderAiRepository
+import com.example.ai.FirebaseAiRepository
 import com.example.audio.PulseSoundEngine
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
+
+private const val TAG = "AiChatScreen"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiChatScreen(
     initialPrompt: String? = null,
     onInitialPromptConsumed: () -> Unit = {},
-    repository: AiRepository = remember { PlaceholderAiRepository() },
+    repository: AiRepository = remember { FirebaseAiRepository() },
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -88,6 +94,9 @@ fun AiChatScreen(
     var currentSessionId by remember { mutableStateOf(sessions.firstOrNull()?.id) }
     var inputText by remember { mutableStateOf("") }
     var isThinking by remember { mutableStateOf(false) }
+    var streamingText by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var lastFailedPrompt by remember { mutableStateOf<String?>(null) }
     var showHistorySheet by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
@@ -105,19 +114,29 @@ fun AiChatScreen(
         PulseSoundEngine.playClick()
         currentSessionId = null
         inputText = ""
+        errorMessage = null
+        lastFailedPrompt = null
+        streamingText = ""
     }
 
-    fun sendPrompt(rawText: String) {
+    fun sendPrompt(rawText: String, isRetry: Boolean = false) {
         val text = rawText.trim()
         if (text.isEmpty() || isThinking) return
         PulseSoundEngine.playSendMessage()
-        inputText = ""
+        if (!isRetry) inputText = ""
+        errorMessage = null
+        lastFailedPrompt = null
+        streamingText = ""
 
-        val userMsg = AiChatMessage(role = "user", text = text)
         val existing = currentSession
         val sessionId = existing?.id ?: UUID.randomUUID().toString()
         val sessionTitle = existing?.title?.takeIf { it.isNotBlank() } ?: text.take(40)
-        val updatedMessages = existing?.messages.orEmpty() + userMsg
+        val historyBefore = if (isRetry) {
+            existing?.messages.orEmpty().dropLastWhile { it.role == "user" && it.text == text }
+        } else {
+            existing?.messages.orEmpty()
+        }
+        val updatedMessages = historyBefore + AiChatMessage(role = "user", text = text)
 
         val tempSession = AiChatSession(
             id = sessionId,
@@ -130,19 +149,43 @@ fun AiChatScreen(
 
         isThinking = true
         scope.launch {
-            val reply = repository.sendMessage(
-                prompt = text,
-                history = updatedMessages,
-                language = language,
-            )
-            PulseSoundEngine.playReceiveMessage(context)
-            val latest = sessions.firstOrNull { it.id == sessionId } ?: tempSession
-            val withReply = latest.copy(
-                updatedAtMs = System.currentTimeMillis(),
-                messages = latest.messages + reply,
-            )
-            persist(listOf(withReply) + sessions.filterNot { it.id == sessionId })
-            isThinking = false
+            try {
+                val reply = repository.sendMessage(
+                    prompt = text,
+                    history = historyBefore,
+                    language = language,
+                    onPartialText = { partial ->
+                        streamingText = partial
+                    },
+                )
+                PulseSoundEngine.playReceiveMessage(context)
+                val latest = sessions.firstOrNull { it.id == sessionId } ?: tempSession
+                val withReply = latest.copy(
+                    updatedAtMs = System.currentTimeMillis(),
+                    messages = latest.messages + reply,
+                )
+                persist(listOf(withReply) + sessions.filterNot { it.id == sessionId })
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Gemini request timed out", e)
+                errorMessage = strings.aiErrorTimeout
+                lastFailedPrompt = text
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini request failed", e)
+                errorMessage = when {
+                    e.message == "EMPTY_MODEL_RESPONSE" -> strings.aiErrorEmpty
+                    else -> {
+                        val detail = e.localizedMessage?.takeIf { it.isNotBlank() }
+                        if (detail != null) "${strings.aiErrorConnection} $detail"
+                        else strings.aiErrorTitle
+                    }
+                }
+                lastFailedPrompt = text
+            } finally {
+                streamingText = ""
+                isThinking = false
+            }
         }
     }
 
@@ -154,9 +197,10 @@ fun AiChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size, isThinking) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    LaunchedEffect(messages.size, streamingText.length, isThinking) {
+        val count = messages.size + if (streamingText.isNotEmpty() || isThinking) 1 else 0
+        if (count > 0) {
+            listState.animateScrollToItem(count - 1)
         }
     }
 
@@ -222,37 +266,8 @@ fun AiChatScreen(
             }
         }
 
-        // Honest Firebase AI Logic notice when using placeholder backend
-        if (!repository.isLiveModelConnected) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Filled.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = strings.aiNoticeFirebaseRequired,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
-        }
-
         // Chat message area
-        if (messages.isEmpty()) {
+        if (messages.isEmpty() && !isThinking && streamingText.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -327,8 +342,34 @@ fun AiChatScreen(
                         }
                     }
                 }
-                if (isThinking) {
-                    item {
+                if (streamingText.isNotEmpty()) {
+                    item(key = "streaming_reply") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Start,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(
+                                    topStart = 20.dp,
+                                    topEnd = 20.dp,
+                                    bottomStart = 6.dp,
+                                    bottomEnd = 20.dp,
+                                ),
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 1.dp,
+                                modifier = Modifier.widthIn(max = 310.dp),
+                            ) {
+                                Text(
+                                    text = streamingText,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                } else if (isThinking) {
+                    item(key = "thinking_indicator") {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(start = 6.dp, top = 4.dp),
@@ -342,6 +383,55 @@ fun AiChatScreen(
                                 text = strings.aiThinking,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Real error banner (never replaced with mock/sample replies)
+        if (errorMessage != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("ai_error_banner"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.ErrorOutline,
+                        contentDescription = strings.aiErrorTitle,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.aiErrorTitle,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                    lastFailedPrompt?.let { failed ->
+                        IconButton(
+                            onClick = { sendPrompt(failed, isRetry = true) },
+                            modifier = Modifier.testTag("ai_retry_button"),
+                        ) {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = strings.retry,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
                             )
                         }
                     }
@@ -457,6 +547,8 @@ fun AiChatScreen(
                                     .clickable {
                                         PulseSoundEngine.playOpenChat()
                                         currentSessionId = session.id
+                                        errorMessage = null
+                                        lastFailedPrompt = null
                                         showHistorySheet = false
                                     },
                             ) {

@@ -1,19 +1,54 @@
 package com.example.ai
 
 import android.content.Context
+import android.util.Log
 import com.example.i18n.AppLanguage
-import kotlinx.coroutines.delay
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+
+private const val TAG = "FirebaseAiRepo"
+private const val PRIMARY_MODEL = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
 
 data class AiChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: String, // "user" or "assistant"
     val text: String,
     val timestampMs: Long = System.currentTimeMillis(),
-    val isSample: Boolean = false,
 )
 
 data class AiChatSession(
@@ -24,60 +59,119 @@ data class AiChatSession(
 )
 
 /**
- * Abstraction for PulseChat AI Assistant responses.
- * When Firebase AI Logic is enabled, replace [PlaceholderAiRepository] with a
- * Firebase.ai implementation without changing any UI code.
+ * Abstraction for live PulseChat AI Assistant responses powered by Firebase AI Logic (Gemini).
+ * Errors are propagated directly to the UI — never swallowed or replaced with sample text.
  */
 interface AiRepository {
-    val isLiveModelConnected: Boolean
     suspend fun sendMessage(
         prompt: String,
         history: List<AiChatMessage>,
         language: AppLanguage,
+        onPartialText: (String) -> Unit = {},
     ): AiChatMessage
 }
 
 /**
- * Placeholder implementation used when Firebase AI Logic is not enabled.
- * Always returns clearly labeled sample responses — never calls REST APIs or uses embedded keys.
+ * Live Gemini repository backed by Firebase AI Logic (`Firebase.ai`) and App Check.
+ * Uses `gemini-4-hydrogen` (`ThinkingLevel.LOW`) as primary model with automatic failover
+ * to `gemini-3.5-flash-lite` (`ThinkingLevel.MINIMAL`) on transient timeouts, 429, or 503 errors.
  */
-class PlaceholderAiRepository : AiRepository {
-    override val isLiveModelConnected: Boolean = false
+class FirebaseAiRepository : AiRepository {
+
+    private fun buildSystemInstruction(): Content = content {
+        text(
+            "You are PulseChat AI Assistant, a helpful, concise, and friendly assistant inside " +
+                "the PulseChat messaging app created by Mahdi. Always reply clearly in the " +
+                "same language the user writes in (supporting Arabic, English, Chinese, Spanish, " +
+                "Russian, French, and Turkish fluently)."
+        )
+    }
+
+    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            },
+            systemInstruction = buildSystemInstruction(),
+        )
+
+    private val primaryModel by lazy {
+        // gemini-4-hydrogen defaults to HIGH and rejects MINIMAL with HTTP 400; LOW keeps latency low safely.
+        createModel(modelName = PRIMARY_MODEL, level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackModel by lazy {
+        createModel(modelName = FALLBACK_MODEL, level = ThinkingLevel.MINIMAL)
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(block: suspend (GenerativeModel) -> T): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model ($PRIMARY_MODEL) timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back to $FALLBACK_MODEL", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model ($PRIMARY_MODEL) hit transient failure; falling back to $FALLBACK_MODEL", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+    }
 
     override suspend fun sendMessage(
         prompt: String,
         history: List<AiChatMessage>,
         language: AppLanguage,
+        onPartialText: (String) -> Unit,
     ): AiChatMessage {
-        delay(550)
-        val preview = prompt.trim().take(120)
-        val reply = when (language) {
-            AppLanguage.AR -> "[رد تجريبي — يتطلب تفعيل Firebase AI Logic]\n\n" +
-                "لقد استلمت سؤالك: \"$preview\".\n" +
-                "عند تفعيل Firebase AI Logic سيجيبك نموذج Gemini بشكل مباشر مع دعم الشرح والكتابة والترجمة باللغات السبع."
-            AppLanguage.EN -> "[Sample Reply — Firebase AI Logic Required]\n\n" +
-                "I received your prompt: \"$preview\".\n" +
-                "Once Firebase AI Logic is enabled, Gemini will answer live across all 7 languages."
-            AppLanguage.ZH -> "[示例回复 — 需要启用 Firebase AI Logic]\n\n" +
-                "已收到您的提问：“$preview”。\n" +
-                "启用 Firebase AI Logic 后，Gemini 将实时为您解答并支持 7 种语言。"
-            AppLanguage.ES -> "[Respuesta de ejemplo — Se requiere Firebase AI Logic]\n\n" +
-                "Recibí tu pregunta: \"$preview\".\n" +
-                "Al activar Firebase AI Logic, Gemini responderá en vivo en los 7 idiomas."
-            AppLanguage.RU -> "[Пример ответа — требуется Firebase AI Logic]\n\n" +
-                "Ваш запрос получен: «$preview».\n" +
-                "После включения Firebase AI Logic модель Gemini будет отвечать в реальном времени на всех 7 языках."
-            AppLanguage.FR -> "[Réponse d'exemple — Firebase AI Logic requis]\n\n" +
-                "J'ai bien reçu votre message : « $preview ».\n" +
-                "Activez Firebase AI Logic pour obtenir des réponses Gemini en direct dans les 7 langues."
-            AppLanguage.TR -> "[Örnek Yanıt — Firebase AI Logic Gerekli]\n\n" +
-                "Sorunuz alındı: \"$preview\".\n" +
-                "Firebase AI Logic etkinleştirildiğinde Gemini 7 dilde canlı yanıt verecektir."
+        val chatHistory = history
+            .filter { it.text.isNotBlank() }
+            .map { msg ->
+                val role = if (msg.role == "user") "user" else "model"
+                content(role) { text(msg.text) }
+            }
+
+        val replyText = runWithFallback { model ->
+            val chat = model.startChat(history = chatHistory)
+            val buffer = StringBuilder()
+            chat.sendMessageStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                    onPartialText(buffer.toString())
+                }
+            }
+            buffer.toString().trim()
         }
+
+        if (replyText.isBlank()) {
+            throw IllegalStateException("EMPTY_MODEL_RESPONSE")
+        }
+
         return AiChatMessage(
             role = "assistant",
-            text = reply,
-            isSample = true,
+            text = replyText,
         )
     }
 }
@@ -103,7 +197,6 @@ class AiChatStore(context: Context) {
                         role = m.optString("role", "user"),
                         text = m.optString("text", ""),
                         timestampMs = m.optLong("timestampMs", 0L),
-                        isSample = m.optBoolean("isSample", false),
                     )
                 }
                 AiChatSession(
@@ -133,7 +226,6 @@ class AiChatStore(context: Context) {
                     m.put("role", msg.role)
                     m.put("text", msg.text)
                     m.put("timestampMs", msg.timestampMs)
-                    m.put("isSample", msg.isSample)
                     msgsArr.put(m)
                 }
                 obj.put("messages", msgsArr)

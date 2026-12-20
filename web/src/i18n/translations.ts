@@ -157,7 +157,11 @@ export interface Strings {
   aiNewChat: string;
   aiHistoryTitle: string;
   aiInputHint: string;
-  aiNoticeFirebaseRequired: string;
+  aiErrorTitle: string;
+  aiErrorTimeout: string;
+  aiErrorEmpty: string;
+  aiErrorConnection: string;
+  aiRetry: string;
   aiAskFromChat: string;
   aiThinking: string;
   aiEmptyHistory: string;
@@ -320,7 +324,11 @@ const ar: Strings = {
   aiNewChat: "محادثة جديدة",
   aiHistoryTitle: "سجل المحادثات",
   aiInputHint: "اسأل المساعد الذكي...",
-  aiNoticeFirebaseRequired: "ملاحظة: الاتصال الفعلي بنموذج Gemini يتطلب تفعيل Firebase AI Logic في إعداد المشروع. تُعرض حالياً ردود تجريبية واضحة.",
+  aiErrorTitle: "تعذر الاتصال بـ Gemini",
+  aiErrorTimeout: "انتهت مهلة الاتصال بـ Gemini. يرجى المحاولة مجدداً.",
+  aiErrorEmpty: "لم يُرجع Gemini أي نص. يرجى إعادة المحاولة.",
+  aiErrorConnection: "حدث خطأ أثناء الاتصال بخدمة الذكاء الاصطناعي:",
+  aiRetry: "إعادة المحاولة",
   aiAskFromChat: "اسأل المساعد",
   aiThinking: "جارٍ التفكير...",
   aiEmptyHistory: "لا توجد محادثات محفوظة بعد.",
@@ -481,7 +489,11 @@ const en: Strings = {
   aiNewChat: "New Chat",
   aiHistoryTitle: "Chat History",
   aiInputHint: "Ask the AI assistant...",
-  aiNoticeFirebaseRequired: "Note: Live Gemini replies require enabling Firebase AI Logic in project setup. Clearly labeled sample replies are shown for now.",
+  aiErrorTitle: "Couldn't reach Gemini",
+  aiErrorTimeout: "Request to Gemini timed out. Please try again.",
+  aiErrorEmpty: "Gemini returned an empty response. Please try again.",
+  aiErrorConnection: "AI request failed:",
+  aiRetry: "Retry",
   aiAskFromChat: "Ask AI",
   aiThinking: "Thinking...",
   aiEmptyHistory: "No saved AI chats yet.",
@@ -631,7 +643,11 @@ const zh: Strings = {
   aiNewChat: "新对话",
   aiHistoryTitle: "历史记录",
   aiInputHint: "向智能助手提问...",
-  aiNoticeFirebaseRequired: "提示：实时 Gemini 回复需要在项目设置中启用 Firebase AI Logic。当前显示示例回复。",
+  aiErrorTitle: "无法连接到 Gemini",
+  aiErrorTimeout: "Gemini 请求超时，请重试。",
+  aiErrorEmpty: "Gemini 返回了空回复，请重试。",
+  aiErrorConnection: "AI 请求失败：",
+  aiRetry: "重试",
   aiAskFromChat: "询问 AI",
   aiThinking: "思考中...",
   aiEmptyHistory: "暂无保存的 AI 对话。",
@@ -732,7 +748,11 @@ const es: Strings = {
   aiNewChat: "Nuevo chat",
   aiHistoryTitle: "Historial",
   aiInputHint: "Pregunta al asistente IA...",
-  aiNoticeFirebaseRequired: "Nota: Las respuestas reales de Gemini requieren activar Firebase AI Logic. Por ahora se muestran respuestas de ejemplo.",
+  aiErrorTitle: "No se pudo conectar con Gemini",
+  aiErrorTimeout: "La solicitud a Gemini expiró. Inténtalo de nuevo.",
+  aiErrorEmpty: "Gemini devolvió una respuesta vacía. Inténtalo de nuevo.",
+  aiErrorConnection: "Error al contactar la IA:",
+  aiRetry: "Reintentar",
   aiAskFromChat: "Preguntar a IA",
   aiThinking: "Pensando...",
   aiEmptyHistory: "Aún no hay chats guardados.",
@@ -833,7 +853,11 @@ const ru: Strings = {
   aiNewChat: "Новый чат",
   aiHistoryTitle: "История",
   aiInputHint: "Спросите ИИ-ассистента...",
-  aiNoticeFirebaseRequired: "Примечание: для реальных ответов Gemini требуется включить Firebase AI Logic. Сейчас отображаются примеры ответов.",
+  aiErrorTitle: "Не удалось связаться с Gemini",
+  aiErrorTimeout: "Время ожидания ответа Gemini истекло. Попробуйте снова.",
+  aiErrorEmpty: "Gemini вернул пустой ответ. Попробуйте снова.",
+  aiErrorConnection: "Ошибка запроса к ИИ:",
+  aiRetry: "Повторить",
   aiAskFromChat: "Спросить ИИ",
   aiThinking: "Думаю...",
   aiEmptyHistory: "Сохранённых чатов пока нет.",
@@ -934,7 +958,11 @@ const fr: Strings = {
   aiNewChat: "Nouveau chat",
   aiHistoryTitle: "Historique",
   aiInputHint: "Demander à l'assistant IA...",
-  aiNoticeFirebaseRequired: "Remarque : les vraies réponses Gemini nécessitent Firebase AI Logic. Des exemples de réponses sont affichés.",
+  aiErrorTitle: "Impossible de joindre Gemini",
+  aiErrorTimeout: "La requête vers Gemini a expiré. Veuillez réessayer.",
+  aiErrorEmpty: "Gemini a renvoyé une réponse vide. Veuillez réessayer.",
+  aiErrorConnection: "Échec de la requête IA :",
+  aiRetry: "Réessayer",
   aiAskFromChat: "Demander à l'IA",
   aiThinking: "Réflexion...",
   aiEmptyHistory: "Aucun chat enregistré.",
@@ -1035,7 +1063,11 @@ const tr: Strings = {
   aiNewChat: "Yeni Sohbet",
   aiHistoryTitle: "Geçmiş",
   aiInputHint: "AI asistanına sorun...",
-  aiNoticeFirebaseRequired: "Not: Canlı Gemini yanıtları için Firebase AI Logic etkinleştirilmelidir. Şimdilik örnek yanıtlar gösteriliyor.",
+  aiErrorTitle: "Gemini'ye bağlanılamadı",
+  aiErrorTimeout: "Gemini isteği zaman aşımına uğradı. Lütfen tekrar deneyin.",
+  aiErrorEmpty: "Gemini boş yanıt döndürdü. Lütfen tekrar deneyin.",
+  aiErrorConnection: "YZ isteği başarısız oldu:",
+  aiRetry: "Tekrar dene",
   aiAskFromChat: "AI'ya Sor",
   aiThinking: "Düşünüyor...",
   aiEmptyHistory: "Henüz kayıtlı AI sohbeti yok.",

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   History,
-  Info,
   Plus,
+  RefreshCw,
   Send,
   Sparkles,
   Trash2,
@@ -12,8 +13,8 @@ import type { AppLanguageCode } from "../types";
 import type { Strings } from "../i18n/translations";
 import {
   createAiSession,
+  geminiAiRepository,
   loadAiSessions,
-  placeholderAiRepository,
   saveAiSessions,
   type AiChatMessage,
   type AiChatSession,
@@ -33,6 +34,9 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
   });
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -45,11 +49,14 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, thinking]);
+  }, [messages.length, streamingText.length, thinking]);
 
   function handleNewChat() {
     playClick();
     setActiveId(null);
+    setErrorMsg(null);
+    setLastFailedPrompt(null);
+    setStreamingText("");
     setShowHistory(false);
   }
 
@@ -64,11 +71,14 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
     });
   }
 
-  async function handleSend() {
-    const clean = input.trim();
+  async function handleSend(overridePrompt?: string, isRetry = false) {
+    const clean = (overridePrompt ?? input).trim();
     if (!clean || thinking) return;
 
-    setInput("");
+    if (!isRetry) setInput("");
+    setErrorMsg(null);
+    setLastFailedPrompt(null);
+    setStreamingText("");
     playSendMessage();
 
     const userMsg: AiChatMessage = {
@@ -93,14 +103,19 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
       setActiveId(targetId);
     } else {
       const existing = sessions.find((s) => s.id === targetId);
-      historyBefore = existing?.messages || [];
+      const rawHistory = existing?.messages || [];
+      historyBefore = isRetry
+        ? rawHistory.filter(
+            (m, i) => !(i === rawHistory.length - 1 && m.role === "user" && m.text === clean)
+          )
+        : rawHistory;
       setSessions((prev) =>
         prev
           .map((s) =>
             s.id === targetId
               ? {
                   ...s,
-                  messages: [...s.messages, userMsg],
+                  messages: [...historyBefore, userMsg],
                   updatedAt: Date.now(),
                 }
               : s
@@ -111,7 +126,14 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
 
     setThinking(true);
     try {
-      const reply = await placeholderAiRepository.reply(historyBefore, clean, lang);
+      const reply = await geminiAiRepository.reply(
+        historyBefore,
+        clean,
+        lang,
+        (partial) => {
+          setStreamingText(partial);
+        }
+      );
       setSessions((prev) =>
         prev
           .map((s) =>
@@ -126,7 +148,21 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
           .sort((a, b) => b.updatedAt - a.updatedAt)
       );
       playReceiveMessage();
+    } catch (err) {
+      console.error("Gemini AI error:", err);
+      const raw = err instanceof Error ? err.message : String(err);
+      if (raw === "AI_TIMEOUT") {
+        setErrorMsg(t.aiErrorTimeout);
+      } else if (raw === "EMPTY_MODEL_RESPONSE") {
+        setErrorMsg(t.aiErrorEmpty);
+      } else if (raw === "FIREBASE_NOT_CONFIGURED") {
+        setErrorMsg(t.missingConfigBody);
+      } else {
+        setErrorMsg(`${t.aiErrorConnection} ${raw}`);
+      }
+      setLastFailedPrompt(clean);
     } finally {
+      setStreamingText("");
       setThinking(false);
     }
   }
@@ -171,15 +207,9 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
         </div>
       </header>
 
-      {/* Honest Firebase AI Logic Notice */}
-      <div className="mx-3 mt-2.5 flex items-start gap-2 rounded-2xl border border-amber-300/60 dark:border-amber-700/60 bg-amber-50/90 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
-        <Info className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-        <p className="leading-relaxed">{t.aiNoticeFirebaseRequired}</p>
-      </div>
-
       {/* Messages Area */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-        {messages.length === 0 ? (
+        {messages.length === 0 && !thinking && !streamingText ? (
           <div className="flex h-full flex-col items-center justify-center text-center space-y-3 py-10 px-4">
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#D4F2EA] dark:bg-[#144239] text-[#096E5E] dark:text-[#43CFAF]">
               <Sparkles className="h-8 w-8" />
@@ -224,7 +254,21 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
           })
         )}
 
-        {thinking && (
+        {streamingText && (
+          <div className="flex justify-start">
+            <div className="max-w-[82%] sm:max-w-[68%] rounded-2xl px-4 py-2.5 shadow-sm bg-white text-[#12211D] dark:bg-[#192B26] dark:text-[#E5F0EC] border border-slate-200/70 dark:border-slate-700/60">
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[#096E5E] dark:text-[#43CFAF]">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{t.tabAi}</span>
+              </div>
+              <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">
+                {streamingText}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {thinking && !streamingText && (
           <div className="flex justify-start">
             <div className="inline-flex items-center gap-2 rounded-2xl bg-white dark:bg-[#192B26] border border-slate-200/70 dark:border-slate-700/60 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300 shadow-sm">
               <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#096E5E] border-t-transparent" />
@@ -234,6 +278,27 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
         )}
         <div ref={endRef} />
       </div>
+
+      {/* Real Error Banner (never replaced with mock/demo replies) */}
+      {errorMsg && (
+        <div className="mx-3 mb-2 flex items-start gap-2.5 rounded-2xl border border-red-300/70 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-xs text-red-900 dark:text-red-200">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+          <div className="flex-1 min-w-0">
+            <div className="font-bold">{t.aiErrorTitle}</div>
+            <p className="mt-0.5 break-words leading-relaxed">{errorMsg}</p>
+          </div>
+          {lastFailedPrompt && (
+            <button
+              onClick={() => handleSend(lastFailedPrompt, true)}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-600/10 hover:bg-red-600/20 text-red-700 dark:text-red-300 transition"
+              aria-label={t.aiRetry}
+              title={t.aiRetry}
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Composer */}
       <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#12201C] px-3 py-2.5 flex items-center gap-2">
@@ -250,7 +315,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
           className="flex-1 rounded-full border border-slate-200 dark:border-slate-700 bg-[#F5F8F7] dark:bg-[#0B1412] px-4 py-2.5 text-sm outline-none focus:border-[#096E5E]"
         />
         <button
-          onClick={handleSend}
+          onClick={() => handleSend()}
           disabled={!input.trim() || thinking}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#096E5E] hover:bg-[#075347] text-white disabled:opacity-40 transition"
           aria-label={t.send}
@@ -292,6 +357,8 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
                         onClick={() => {
                           playClick();
                           setActiveId(s.id);
+                          setErrorMsg(null);
+                          setLastFailedPrompt(null);
                           setShowHistory(false);
                         }}
                         className="flex-1 min-w-0 text-start"

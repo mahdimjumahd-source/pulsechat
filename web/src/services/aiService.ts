@@ -1,3 +1,5 @@
+import { getGenerativeModel, type Content, type GenerativeModel } from "firebase/ai";
+import { ai } from "../firebase";
 import type { AppLanguageCode } from "../types";
 
 export interface AiChatMessage {
@@ -5,7 +7,6 @@ export interface AiChatMessage {
   role: "user" | "assistant";
   text: string;
   createdAt: number;
-  isPlaceholder?: boolean;
 }
 
 export interface AiChatSession {
@@ -16,10 +17,39 @@ export interface AiChatSession {
 }
 
 export interface AiRepository {
-  reply(history: AiChatMessage[], prompt: string, lang: AppLanguageCode): Promise<AiChatMessage>;
+  reply(
+    history: AiChatMessage[],
+    prompt: string,
+    lang: AppLanguageCode,
+    onPartialText?: (text: string) => void
+  ): Promise<AiChatMessage>;
 }
 
 const AI_HISTORY_KEY = "pulsechat_ai_history";
+const PRIMARY_MODEL = "gemini-4-hydrogen";
+const FALLBACK_MODEL = "gemini-3.5-flash-lite";
+const PRIMARY_TIMEOUT_MS = 25_000;
+const FALLBACK_TIMEOUT_MS = 35_000;
+
+const SYSTEM_INSTRUCTION =
+  "You are PulseChat AI Assistant, a helpful, concise, and friendly assistant inside " +
+  "the PulseChat messaging app created by Mahdi. Always reply clearly in the same language " +
+  "the user writes in (supporting Arabic, English, Chinese, Spanish, Russian, French, and Turkish fluently).";
+
+const TRANSIENT_STATUS_RE = /\b(?:429|503|504)\b/;
+const NON_TRANSIENT_STATUS_RE = /\b(?:400|401|403)\b/;
+const TRANSIENT_PHRASES = [
+  "unavailable",
+  "overloaded",
+  "high demand",
+  "resource exhausted",
+  "resource_exhausted",
+  "quota",
+  "rate limit",
+  "too many requests",
+  "deadline exceeded",
+  "timeout",
+];
 
 export function loadAiSessions(): AiChatSession[] {
   try {
@@ -47,41 +77,115 @@ export function createAiSession(title: string): AiChatSession {
   };
 }
 
+let primaryModelCache: GenerativeModel | null = null;
+let fallbackModelCache: GenerativeModel | null = null;
+
+function getModels(): { primary: GenerativeModel; fallback: GenerativeModel } {
+  if (!ai) {
+    throw new Error("FIREBASE_NOT_CONFIGURED");
+  }
+  if (!primaryModelCache) {
+    primaryModelCache = getGenerativeModel(ai, {
+      model: PRIMARY_MODEL,
+      systemInstruction: SYSTEM_INSTRUCTION,
+    });
+  }
+  if (!fallbackModelCache) {
+    fallbackModelCache = getGenerativeModel(ai, {
+      model: FALLBACK_MODEL,
+      systemInstruction: SYSTEM_INSTRUCTION,
+    });
+  }
+  return { primary: primaryModelCache, fallback: fallbackModelCache };
+}
+
+function isTransientError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if (msg.includes("app check") || NON_TRANSIENT_STATUS_RE.test(msg)) {
+    return false;
+  }
+  return (
+    TRANSIENT_STATUS_RE.test(msg) ||
+    TRANSIENT_PHRASES.some((phrase) => msg.includes(phrase))
+  );
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error("AI_TIMEOUT")), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
+async function streamWithModel(
+  model: GenerativeModel,
+  history: Content[],
+  prompt: string,
+  onPartialText?: (text: string) => void
+): Promise<string> {
+  const chat = model.startChat({ history });
+  const result = await chat.sendMessageStream(prompt);
+  let full = "";
+  for await (const chunk of result.stream) {
+    const delta = chunk.text();
+    if (delta) {
+      full += delta;
+      onPartialText?.(full);
+    }
+  }
+  return full.trim();
+}
+
 /**
- * Placeholder repository used because Firebase AI Logic setup was declined.
- * All replies are clearly labeled as sample responses until live Gemini via
- * Firebase AI Logic is enabled.
+ * Live Gemini repository backed by Firebase AI Logic (`firebase/ai`) and App Check.
+ * Never returns mock or placeholder replies; errors propagate directly to the UI.
  */
-export const placeholderAiRepository: AiRepository = {
-  async reply(_history, prompt, lang) {
-    await new Promise((r) => window.setTimeout(r, 450));
-    const snippet = prompt.trim().slice(0, 120);
-    const text = buildSampleReply(snippet, lang);
+export const geminiAiRepository: AiRepository = {
+  async reply(history, prompt, _lang, onPartialText) {
+    const { primary, fallback } = getModels();
+    const formattedHistory: Content[] = history
+      .filter((m) => m.text.trim().length > 0)
+      .map((m) => ({
+        role: m.role === "user" ? "user" : "model",
+        parts: [{ text: m.text }],
+      }));
+
+    let text = "";
+    try {
+      text = await withTimeout(
+        streamWithModel(primary, formattedHistory, prompt, onPartialText),
+        PRIMARY_TIMEOUT_MS
+      );
+    } catch (err) {
+      if (!isTransientError(err)) {
+        throw err;
+      }
+      console.warn(
+        `Primary model (${PRIMARY_MODEL}) hit transient error; falling back to ${FALLBACK_MODEL}`,
+        err
+      );
+      text = await withTimeout(
+        streamWithModel(fallback, formattedHistory, prompt, onPartialText),
+        FALLBACK_TIMEOUT_MS
+      );
+    }
+
+    if (!text) {
+      throw new Error("EMPTY_MODEL_RESPONSE");
+    }
+
     return {
       id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       role: "assistant",
       text,
       createdAt: Date.now(),
-      isPlaceholder: true,
     };
   },
 };
-
-function buildSampleReply(snippet: string, lang: AppLanguageCode): string {
-  switch (lang) {
-    case "ar":
-      return `[رد تجريبي — يتطلب تفعيل Firebase AI Logic للاتصال بـ Gemini]\n\nاستلمت رسالتك: "${snippet}"\n\nعند تفعيل Firebase AI Logic في إعدادات المشروع، سيعود هذا المساعد لتقديم ردود ذكية فورية وحقيقية بالكامل باللغة العربية وباقي اللغات السبع. يمكنك الآن تجربة الواجهة وحفظ سجل محادثاتك محلياً.`;
-    case "zh":
-      return `[示例回复 — 需要启用 Firebase AI Logic 才能连接 Gemini]\n\n已收到你的消息：“${snippet}”\n\n启用 Firebase AI Logic 后，此助手将通过 Gemini 提供真实的智能回复。目前你可以在本地测试聊天并保存对话记录。`;
-    case "es":
-      return `[Respuesta de ejemplo — requiere Firebase AI Logic para conectar con Gemini]\n\nRecibí tu mensaje: "${snippet}"\n\nCuando habilites Firebase AI Logic, este asistente responderá en tiempo real con Gemini. Por ahora puedes probar el chat y guardar tu historial localmente.`;
-    case "ru":
-      return `[Пример ответа — для работы Gemini требуется Firebase AI Logic]\n\nПолучено сообщение: «${snippet}»\n\nПосле включения Firebase AI Logic этот ассистент будет отвечать через Gemini в реальном времени. Сейчас вы можете тестировать интерфейс и сохранять историю локально.`;
-    case "fr":
-      return `[Réponse d'exemple — Firebase AI Logic requis pour Gemini]\n\nMessage reçu : « ${snippet} »\n\nUne fois Firebase AI Logic activé, cet assistant répondra en direct via Gemini. Vous pouvez dès maintenant tester l'interface et sauvegarder l'historique localement.`;
-    case "tr":
-      return `[Örnek yanıt — Gemini için Firebase AI Logic gerekli]\n\nMesajınız alındı: "${snippet}"\n\nFirebase AI Logic etkinleştirildiğinde bu asistan Gemini ile canlı yanıt verecektir. Şimdilik sohbeti deneyebilir ve geçmişi yerel olarak kaydedebilirsiniz.`;
-    default:
-      return `[Sample reply — Firebase AI Logic required for live Gemini]\n\nReceived your message: "${snippet}"\n\nOnce Firebase AI Logic is enabled in project setup, this assistant will provide real live Gemini responses. For now, you can test the chat flow and save conversation history locally.`;
-  }
-}

@@ -114,6 +114,7 @@ import com.example.ui.screens.conversationPeerUid
 import com.example.audio.NotificationTone
 import com.example.audio.PulseSoundEngine
 import com.example.audio.RingtoneOption
+import com.example.ai.configureAppCheck
 import com.example.notifications.PulseNotificationHelper
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.theme.PulseChatTheme
@@ -139,6 +140,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         PulseNotificationHelper.createNotificationChannels(applicationContext)
         extractNotificationTarget(intent)
