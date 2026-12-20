@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.util.awaitFirebaseAuthSync
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -26,6 +27,17 @@ class ChatRepository(
         auth.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
 
+    /**
+     * Waits via AuthStateListener until FirebaseAuth.currentUser is non-null and ensures
+     * a valid ID token is available before sending any Firestore request.
+     */
+    suspend fun awaitAuthenticatedUserId(expectedUid: String? = null): String {
+        val user = awaitFirebaseAuthSync(auth = auth, expectedUid = expectedUid)
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+        user.getIdToken(false).await()
+        return user.uid
+    }
+
     private fun generateCandidateAccountId(): String {
         val number = Random.nextInt(100_000, 999_999)
         return "PX-$number"
@@ -49,7 +61,7 @@ class ChatRepository(
         languageCode: String,
         themeMode: String,
     ): Result<UserPrivate> = try {
-        val uid = requireUserId()
+        val uid = awaitAuthenticatedUserId()
         val userRef = db.collection("users").document(uid)
         val profileRef = db.collection("profiles").document(uid)
 
@@ -236,6 +248,7 @@ class ChatRepository(
     }
 
     fun observeUserPrivate(uid: String): Flow<UserPrivate?> = flow {
+        awaitAuthenticatedUserId(expectedUid = uid)
         val path = "users/$uid"
         emitAll(
             db.collection("users").document(uid)
@@ -246,6 +259,7 @@ class ChatRepository(
     }
 
     fun observeFriendRequests(uid: String): Flow<List<FriendRequest>> = flow {
+        awaitAuthenticatedUserId(expectedUid = uid)
         val path = "friendRequests"
         emitAll(
             db.collection(path)
@@ -259,6 +273,7 @@ class ChatRepository(
     }
 
     fun observeConversations(uid: String): Flow<List<Conversation>> = flow {
+        awaitAuthenticatedUserId(expectedUid = uid)
         val path = "conversations"
         emitAll(
             db.collection(path)
@@ -273,6 +288,7 @@ class ChatRepository(
     }
 
     fun observeMessages(conversationId: String, uid: String): Flow<List<ChatMessage>> = flow {
+        awaitAuthenticatedUserId(expectedUid = uid)
         val path = "conversations/$conversationId/messages"
         emitAll(
             db.collection("conversations").document(conversationId).collection("messages")
@@ -287,6 +303,7 @@ class ChatRepository(
     }
 
     fun observeCalls(uid: String): Flow<List<CallSession>> = flow {
+        awaitAuthenticatedUserId(expectedUid = uid)
         val path = "calls"
         emitAll(
             db.collection(path)
@@ -301,6 +318,7 @@ class ChatRepository(
     }
 
     fun observePublicProfile(targetUid: String): Flow<PublicProfile?> = flow {
+        awaitAuthenticatedUserId()
         val path = "profiles/$targetUid"
         emitAll(
             db.collection("profiles").document(targetUid)
@@ -311,7 +329,7 @@ class ChatRepository(
     }
 
     suspend fun searchUsers(query: String): Result<List<PublicProfile>> = try {
-        requireUserId()
+        awaitAuthenticatedUserId()
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return Result.success(emptyList())
 
@@ -354,7 +372,7 @@ class ChatRepository(
     }
 
     suspend fun sendFriendRequest(me: UserPrivate, target: PublicProfile): Result<Unit> = try {
-        val uid = requireUserId()
+        val uid = awaitAuthenticatedUserId()
         require(target.userId != uid) { "Cannot add yourself" }
         val docId = requestDocId(uid, target.userId)
         val ref = db.collection("friendRequests").document(docId)

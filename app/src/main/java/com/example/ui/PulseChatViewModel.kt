@@ -11,6 +11,7 @@ import com.example.data.FriendRequest
 import com.example.data.PublicProfile
 import com.example.data.UiState
 import com.example.data.UserPrivate
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,20 +58,43 @@ class PulseChatViewModel(
     private val _profileReady = MutableStateFlow(false)
     val profileReady: StateFlow<Boolean> = _profileReady.asStateFlow()
 
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+
+    private val _isAuthSynced = MutableStateFlow(auth.currentUser?.uid == currentUserId)
+    val isAuthSynced: StateFlow<Boolean> = _isAuthSynced.asStateFlow()
+
+    private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        _isAuthSynced.value = firebaseAuth.currentUser?.uid == currentUserId
+    }
+
     init {
+        auth.addAuthStateListener(authStateListener)
         viewModelScope.launch {
-            val result = repository.ensureUserProfile(
-                displayName = initialDisplayName,
-                email = initialEmail,
-                photoUrl = initialPhotoUrl,
-                languageCode = initialLanguageCode,
-                themeMode = initialThemeMode,
-            )
-            result.onFailure { err ->
+            try {
+                repository.awaitAuthenticatedUserId(expectedUid = currentUserId)
+                _isAuthSynced.value = true
+                val result = repository.ensureUserProfile(
+                    displayName = initialDisplayName,
+                    email = initialEmail,
+                    photoUrl = initialPhotoUrl,
+                    languageCode = initialLanguageCode,
+                    themeMode = initialThemeMode,
+                )
+                result.onFailure { err ->
+                    _feedbackMessage.value = err.localizedMessage
+                }
+            } catch (err: Exception) {
+                if (err is CancellationException) throw err
                 _feedbackMessage.value = err.localizedMessage
+            } finally {
+                _profileReady.value = true
             }
-            _profileReady.value = true
         }
+    }
+
+    override fun onCleared() {
+        auth.removeAuthStateListener(authStateListener)
+        super.onCleared()
     }
 
     val currentUserProfile: StateFlow<UiState<UserPrivate?>> =
@@ -221,13 +245,23 @@ class PulseChatViewModel(
         viewModelScope.launch {
             _isSearching.value = true
             _searchPerformed.value = true
-            repository.searchUsers(query)
-                .onSuccess { list -> _searchResults.value = list }
-                .onFailure { err ->
-                    _searchResults.value = emptyList()
-                    _feedbackMessage.value = err.localizedMessage
-                }
-            _isSearching.value = false
+            try {
+                // Ensure FirebaseAuth state listener has confirmed the signed-in user before searching
+                repository.awaitAuthenticatedUserId(expectedUid = currentUserId)
+                _isAuthSynced.value = true
+                repository.searchUsers(query)
+                    .onSuccess { list -> _searchResults.value = list }
+                    .onFailure { err ->
+                        _searchResults.value = emptyList()
+                        _feedbackMessage.value = err.localizedMessage
+                    }
+            } catch (err: Exception) {
+                if (err is CancellationException) throw err
+                _searchResults.value = emptyList()
+                _feedbackMessage.value = err.localizedMessage
+            } finally {
+                _isSearching.value = false
+            }
         }
     }
 
