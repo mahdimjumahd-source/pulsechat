@@ -85,6 +85,8 @@ export interface ChatMessage {
   deliveredToUids: string[];
   readByUids: string[];
   deletedForAll: boolean;
+  edited?: boolean;
+  editedAt?: Timestamp | null;
   deletedForUids: string[];
   memberUids: string[];
   createdAt?: Timestamp | null;

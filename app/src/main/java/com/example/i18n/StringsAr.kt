@@ -210,4 +210,13 @@ val StringsAr = AppStrings(
     aiQuickTranslate = "ترجم إلى الإنجليزية",
     aiQuickWrite = "اكتب رسالة احترافية",
     aiQuickAnalyzeImage = "اشرح صورة",
+    pasteImage = "لصق صورة",
+    noImageInClipboard = "لا توجد صورة في الحافظة",
+    clipboardPasteHint = "اضغط Ctrl+V أو لصق لإدراج الصورة",
+    imagePasted = "تم لصق الصورة من الحافظة",
+    addCaptionHint = "أضف تعليقاً (اختياري)...",
+    editMessage = "تعديل الرسالة",
+    editingMessage = "جارٍ تعديل الرسالة",
+    editedLabel = "معدّلة",
+    messageEdited = "تم تعديل الرسالة",
 )

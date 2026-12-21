@@ -210,4 +210,13 @@ val StringsRu = AppStrings(
     aiQuickTranslate = "Перевести текст",
     aiQuickWrite = "Написать сообщение",
     aiQuickAnalyzeImage = "Объяснить фото",
+    pasteImage = "Вставить фото",
+    noImageInClipboard = "В буфере обмена нет изображения",
+    clipboardPasteHint = "Нажмите Ctrl+V или «Вставить» для фото",
+    imagePasted = "Изображение вставлено из буфера",
+    addCaptionHint = "Добавить подпись (необязательно)...",
+    editMessage = "Редактировать",
+    editingMessage = "Редактирование сообщения",
+    editedLabel = "изм.",
+    messageEdited = "Сообщение обновлено",
 )

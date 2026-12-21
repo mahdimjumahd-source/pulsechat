@@ -1,5 +1,6 @@
 package com.example.util
 
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -148,6 +149,54 @@ object MediaUtils {
             } ?: "attachment"
         } catch (_: Exception) {
             "attachment"
+        }
+    }
+
+    /**
+     * Reads an image URI from the Android clipboard and compresses it to JPEG Base64.
+     * Returns (base64, byteSize, displayName) or null if no image is available.
+     */
+    fun readClipboardImageBase64(
+        context: Context,
+        maxDim: Int = 640,
+        maxBase64Len: Int = MAX_BASE64_LENGTH,
+    ): Triple<String, Int, String>? {
+        return try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return null
+            val clip = clipboard.primaryClip ?: return null
+            if (clip.itemCount == 0) return null
+            for (i in 0 until clip.itemCount) {
+                val uri = clip.getItemAt(i).uri ?: continue
+                val mime = context.contentResolver.getType(uri).orEmpty()
+                val descHasImage = clip.description?.hasMimeType("image/*") == true
+                if (!mime.startsWith("image/") && !descHasImage) continue
+
+                val original = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                } ?: continue
+                val scale = minOf(1f, maxDim.toFloat() / maxOf(original.width, original.height).toFloat())
+                val w = maxOf(1, (original.width * scale).toInt())
+                val h = maxOf(1, (original.height * scale).toInt())
+                val resized = Bitmap.createScaledBitmap(original, w, h, true)
+                var quality = 76
+                var bytes: ByteArray
+                do {
+                    val out = ByteArrayOutputStream()
+                    resized.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    bytes = out.toByteArray()
+                    quality -= 12
+                } while (bytes.size > 260_000 && quality >= 28 && maxBase64Len <= MAX_BASE64_LENGTH)
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                if (b64.length <= maxBase64Len) {
+                    val name = resolveDisplayName(context, uri).takeIf { it != "attachment" }
+                        ?: "pasted_${System.currentTimeMillis()}.jpg"
+                    return Triple(b64, bytes.size, name)
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
         }
     }
 }

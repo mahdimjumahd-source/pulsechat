@@ -45,10 +45,13 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GroupAdd
@@ -124,6 +127,7 @@ fun ChatDetailScreen(
     onSetTyping: (Boolean) -> Unit,
     onDeleteForMe: (ChatMessage) -> Unit,
     onDeleteForEveryone: (ChatMessage) -> Unit,
+    onEditMessage: (ChatMessage, String) -> Unit = { _, _ -> },
     onStartVoiceCall: (PublicProfile) -> Unit,
     onStartVideoCall: (PublicProfile) -> Unit,
     onAddMembers: (List<PublicProfile>) -> Unit,
@@ -162,6 +166,8 @@ fun ChatDetailScreen(
 
     var messageText by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var editingTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var pendingPastedImage by remember { mutableStateOf<Triple<String, Int, String>?>(null) }
     var showEmojiBar by remember { mutableStateOf(false) }
     var showAttachBar by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
@@ -509,8 +515,104 @@ fun ChatDetailScreen(
             }
         }
 
+        // Editing preview bar
+        AnimatedVisibility(visible = editingTarget != null) {
+            editingTarget?.let { target ->
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editing_message_bar"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = strings.editMessage,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.editingMessage,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = target.text.ifBlank { target.mediaName },
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                editingTarget = null
+                                messageText = ""
+                            },
+                            modifier = Modifier.testTag("cancel_edit_button"),
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.cancel)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pending pasted image preview bar
+        AnimatedVisibility(visible = pendingPastedImage != null) {
+            pendingPastedImage?.let { (b64, _, name) ->
+                val previewBmp = remember(b64) { MediaUtils.decodeBase64ToBitmap(b64)?.asImageBitmap() }
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pasted_image_preview"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (previewBmp != null) {
+                            Image(
+                                bitmap = previewBmp,
+                                contentDescription = name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.imagePasted,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = { pendingPastedImage = null },
+                            modifier = Modifier.testTag("discard_pasted_image_button"),
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.cancel)
+                        }
+                    }
+                }
+            }
+        }
+
         // Reply preview bar
-        AnimatedVisibility(visible = replyTarget != null) {
+        AnimatedVisibility(visible = replyTarget != null && editingTarget == null) {
             replyTarget?.let { target ->
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -605,6 +707,21 @@ fun ChatDetailScreen(
                             ) == PackageManager.PERMISSION_GRANTED
                             if (granted) takePhotoLauncher.launch(null)
                             else cameraCapturePermLauncher.launch(Manifest.permission.CAMERA)
+                        },
+                    )
+                    AttachChip(
+                        icon = { Icon(Icons.Filled.ContentPaste, contentDescription = strings.pasteImage) },
+                        label = strings.pasteImage,
+                        onClick = {
+                            showAttachBar = false
+                            val pasted = MediaUtils.readClipboardImageBase64(context)
+                            if (pasted != null) {
+                                editingTarget = null
+                                pendingPastedImage = pasted
+                                onShowMessage(strings.imagePasted)
+                            } else {
+                                onShowMessage(strings.noImageInClipboard)
+                            }
                         },
                     )
                     AttachChip(
@@ -719,7 +836,17 @@ fun ChatDetailScreen(
                             messageText = it
                             onSetTyping(it.isNotBlank())
                         },
-                        placeholder = { Text(strings.typeMessageHint, maxLines = 1) },
+                        placeholder = {
+                            Text(
+                                text = when {
+                                    editingTarget != null -> strings.editingMessage
+                                    pendingPastedImage != null -> strings.addCaptionHint
+                                    else -> strings.typeMessageHint
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         maxLines = 4,
                         shape = CircleShape,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -733,14 +860,45 @@ fun ChatDetailScreen(
                             .testTag("message_input"),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    if (messageText.isNotBlank()) {
+                    if (messageText.isNotBlank() || pendingPastedImage != null) {
                         IconButton(
                             onClick = {
-                                val toSend = messageText
-                                messageText = ""
-                                onSetTyping(false)
-                                onSendText(toSend, replyTarget)
-                                replyTarget = null
+                                val currentEdit = editingTarget
+                                val pasted = pendingPastedImage
+                                when {
+                                    currentEdit != null -> {
+                                        val clean = messageText.trim()
+                                        if (clean.isNotEmpty()) {
+                                            onEditMessage(currentEdit, clean)
+                                            editingTarget = null
+                                            messageText = ""
+                                            onSetTyping(false)
+                                        }
+                                    }
+                                    pasted != null -> {
+                                        val caption = messageText.trim().ifBlank { strings.imageMessageLabel }
+                                        onSendMedia(
+                                            ChatMessage.TYPE_IMAGE,
+                                            caption,
+                                            pasted.third,
+                                            "image/jpeg",
+                                            pasted.second.toLong(),
+                                            pasted.first,
+                                            replyTarget,
+                                        )
+                                        pendingPastedImage = null
+                                        messageText = ""
+                                        replyTarget = null
+                                        onSetTyping(false)
+                                    }
+                                    else -> {
+                                        val toSend = messageText
+                                        messageText = ""
+                                        onSetTyping(false)
+                                        onSendText(toSend, replyTarget)
+                                        replyTarget = null
+                                    }
+                                }
                             },
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -748,8 +906,8 @@ fun ChatDetailScreen(
                                 .testTag("send_message_button"),
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Filled.Send,
-                                contentDescription = strings.send,
+                                imageVector = if (editingTarget != null) Icons.Filled.Check else Icons.AutoMirrored.Filled.Send,
+                                contentDescription = if (editingTarget != null) strings.save else strings.send,
                                 tint = MaterialTheme.colorScheme.onPrimary,
                             )
                         }
@@ -790,6 +948,7 @@ fun ChatDetailScreen(
                 Column {
                     TextButton(
                         onClick = {
+                            editingTarget = null
                             replyTarget = msg
                             actionTargetMessage = null
                         },
@@ -798,6 +957,29 @@ fun ChatDetailScreen(
                         Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.reply)
+                    }
+                    if (isMine && !msg.deletedForAll && msg.type in listOf(
+                            ChatMessage.TYPE_TEXT,
+                            ChatMessage.TYPE_IMAGE,
+                            ChatMessage.TYPE_FILE,
+                        )
+                    ) {
+                        TextButton(
+                            onClick = {
+                                pendingPastedImage = null
+                                replyTarget = null
+                                editingTarget = msg
+                                messageText = msg.text
+                                actionTargetMessage = null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_message_action"),
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.editMessage)
+                        }
                     }
                     TextButton(
                         onClick = {
@@ -908,7 +1090,7 @@ private fun AttachChip(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
     ) {
         Box(
             modifier = Modifier
@@ -920,7 +1102,12 @@ private fun AttachChip(
             icon()
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1009,15 +1196,25 @@ private fun MessageBubble(
                         color = fgColor.copy(alpha = 0.6f),
                     )
                     message.type == ChatMessage.TYPE_IMAGE && imageBitmap != null -> {
-                        Image(
-                            bitmap = imageBitmap,
-                            contentDescription = message.mediaName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(190.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                        )
+                        Column {
+                            Image(
+                                bitmap = imageBitmap,
+                                contentDescription = message.mediaName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(190.dp)
+                                    .clip(RoundedCornerShape(12.dp)),
+                            )
+                            if (message.text.isNotBlank() && message.text != strings.imageMessageLabel) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = message.text,
+                                    color = fgColor,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
                     }
                     message.type == ChatMessage.TYPE_VOICE -> {
                         Row(
@@ -1069,6 +1266,13 @@ private fun MessageBubble(
                     modifier = Modifier.align(Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (message.edited && !message.deletedForAll) {
+                        Text(
+                            text = "${strings.editedLabel} • ",
+                            style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
+                            color = fgColor.copy(alpha = 0.62f),
+                        )
+                    }
                     Text(
                         text = formatMessageTime(message.createdAt, languageCode),
                         style = MaterialTheme.typography.labelSmall,

@@ -199,6 +199,15 @@ export interface Strings {
   aiQuickTranslate: string;
   aiQuickWrite: string;
   aiQuickAnalyzeImage: string;
+  pasteImage: string;
+  noImageInClipboard: string;
+  clipboardPasteHint: string;
+  imagePasted: string;
+  addCaptionHint: string;
+  editMessage: string;
+  editingMessage: string;
+  editedLabel: string;
+  messageEdited: string;
 }
 
 export const YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@mhdy_m7006";
@@ -385,6 +394,15 @@ const ar: Strings = {
   aiQuickTranslate: "ترجم إلى الإنجليزية",
   aiQuickWrite: "اكتب رسالة احترافية",
   aiQuickAnalyzeImage: "اشرح صورة",
+  pasteImage: "لصق صورة",
+  noImageInClipboard: "لا توجد صورة في الحافظة",
+  clipboardPasteHint: "اضغط Ctrl+V أو لصق لإدراج الصورة",
+  imagePasted: "تم لصق الصورة من الحافظة",
+  addCaptionHint: "أضف تعليقاً (اختياري)...",
+  editMessage: "تعديل الرسالة",
+  editingMessage: "جارٍ تعديل الرسالة",
+  editedLabel: "معدّلة",
+  messageEdited: "تم تعديل الرسالة",
 };
 
 const en: Strings = {
@@ -569,6 +587,15 @@ const en: Strings = {
   aiQuickTranslate: "Translate text",
   aiQuickWrite: "Write a message",
   aiQuickAnalyzeImage: "Explain an image",
+  pasteImage: "Paste image",
+  noImageInClipboard: "No image found in clipboard",
+  clipboardPasteHint: "Press Ctrl+V or Paste to insert an image",
+  imagePasted: "Image pasted from clipboard",
+  addCaptionHint: "Add a caption (optional)...",
+  editMessage: "Edit message",
+  editingMessage: "Editing message",
+  editedLabel: "edited",
+  messageEdited: "Message updated",
 };
 
 const zh: Strings = {
@@ -742,6 +769,15 @@ const zh: Strings = {
   aiQuickTranslate: "翻译文本",
   aiQuickWrite: "帮我写消息",
   aiQuickAnalyzeImage: "解读图片",
+  pasteImage: "粘贴图片",
+  noImageInClipboard: "剪贴板中没有图片",
+  clipboardPasteHint: "按 Ctrl+V 或粘贴插入图片",
+  imagePasted: "已从剪贴板粘贴图片",
+  addCaptionHint: "添加说明（可选）...",
+  editMessage: "编辑消息",
+  editingMessage: "正在编辑消息",
+  editedLabel: "已编辑",
+  messageEdited: "消息已更新",
 };
 
 const es: Strings = {
@@ -866,6 +902,15 @@ const es: Strings = {
   aiQuickTranslate: "Traducir texto",
   aiQuickWrite: "Escribir un mensaje",
   aiQuickAnalyzeImage: "Explicar imagen",
+  pasteImage: "Pegar imagen",
+  noImageInClipboard: "No hay imagen en el portapapeles",
+  clipboardPasteHint: "Pulsa Ctrl+V o Pegar para insertar una imagen",
+  imagePasted: "Imagen pegada desde el portapapeles",
+  addCaptionHint: "Añadir comentario (opcional)...",
+  editMessage: "Editar mensaje",
+  editingMessage: "Editando mensaje",
+  editedLabel: "editado",
+  messageEdited: "Mensaje actualizado",
 };
 
 const ru: Strings = {
@@ -990,6 +1035,15 @@ const ru: Strings = {
   aiQuickTranslate: "Перевести текст",
   aiQuickWrite: "Написать сообщение",
   aiQuickAnalyzeImage: "Объяснить фото",
+  pasteImage: "Вставить фото",
+  noImageInClipboard: "В буфере обмена нет изображения",
+  clipboardPasteHint: "Нажмите Ctrl+V или «Вставить» для фото",
+  imagePasted: "Изображение вставлено из буфера",
+  addCaptionHint: "Добавить подпись (необязательно)...",
+  editMessage: "Редактировать",
+  editingMessage: "Редактирование сообщения",
+  editedLabel: "изм.",
+  messageEdited: "Сообщение обновлено",
 };
 
 const fr: Strings = {
@@ -1114,6 +1168,15 @@ const fr: Strings = {
   aiQuickTranslate: "Traduire un texte",
   aiQuickWrite: "Rédiger un message",
   aiQuickAnalyzeImage: "Expliquer une image",
+  pasteImage: "Coller l'image",
+  noImageInClipboard: "Aucune image dans le presse-papiers",
+  clipboardPasteHint: "Appuyez sur Ctrl+V ou Coller pour insérer une image",
+  imagePasted: "Image collée depuis le presse-papiers",
+  addCaptionHint: "Ajouter une légende (facultatif)...",
+  editMessage: "Modifier le message",
+  editingMessage: "Modification du message",
+  editedLabel: "modifié",
+  messageEdited: "Message mis à jour",
 };
 
 const tr: Strings = {
@@ -1238,6 +1301,15 @@ const tr: Strings = {
   aiQuickTranslate: "Çevir",
   aiQuickWrite: "Mesaj yaz",
   aiQuickAnalyzeImage: "Görseli açıkla",
+  pasteImage: "Görsel yapıştır",
+  noImageInClipboard: "Panoda görsel bulunamadı",
+  clipboardPasteHint: "Görsel eklemek için Ctrl+V veya Yapıştır kullanın",
+  imagePasted: "Görsel panodan yapıştırıldı",
+  addCaptionHint: "Açıklama ekle (isteğe bağlı)...",
+  editMessage: "Mesajı düzenle",
+  editingMessage: "Mesaj düzenleniyor",
+  editedLabel: "düzenlendi",
+  messageEdited: "Mesaj güncellendi",
 };
 
 export const TRANSLATIONS: Record<AppLanguageCode, Strings> = {

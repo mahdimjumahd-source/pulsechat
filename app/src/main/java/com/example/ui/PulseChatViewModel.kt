@@ -399,6 +399,24 @@ class PulseChatViewModel(
         }
     }
 
+    fun editMessage(
+        conversation: Conversation,
+        message: ChatMessage,
+        newText: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        val clean = newText.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            repository.editMessage(conversation, message, clean)
+                .onSuccess { onDone(true) }
+                .onFailure {
+                    _feedbackMessage.value = it.localizedMessage
+                    onDone(false)
+                }
+        }
+    }
+
     fun initiateCall(conversationId: String, callee: PublicProfile, type: String) {
         val me = currentUserValue ?: return
         viewModelScope.launch {

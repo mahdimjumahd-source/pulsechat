@@ -210,4 +210,13 @@ val StringsEn = AppStrings(
     aiQuickTranslate = "Translate text",
     aiQuickWrite = "Write a message",
     aiQuickAnalyzeImage = "Explain an image",
+    pasteImage = "Paste image",
+    noImageInClipboard = "No image found in clipboard",
+    clipboardPasteHint = "Press Ctrl+V or Paste to insert an image",
+    imagePasted = "Image pasted from clipboard",
+    addCaptionHint = "Add a caption (optional)...",
+    editMessage = "Edit message",
+    editingMessage = "Editing message",
+    editedLabel = "edited",
+    messageEdited = "Message updated",
 )

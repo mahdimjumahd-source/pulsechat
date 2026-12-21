@@ -736,6 +736,46 @@ class ChatRepository(
         Result.failure(e)
     }
 
+    suspend fun editMessage(
+        conversation: Conversation,
+        message: ChatMessage,
+        newText: String,
+    ): Result<Unit> = try {
+        val uid = requireUserId()
+        val clean = newText.trim().take(4000)
+        require(clean.isNotEmpty()) { "Message text cannot be empty" }
+        val msgRef = db.collection("conversations").document(conversation.id)
+            .collection("messages").document(message.id)
+        val batch = db.batch()
+        batch.update(
+            msgRef,
+            mapOf(
+                "text" to clean,
+                "edited" to true,
+                "editedAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+        val isLatestByMe = conversation.lastMessageSenderId == uid &&
+            conversation.lastMessageText == message.text
+        if (isLatestByMe) {
+            batch.update(
+                db.collection("conversations").document(conversation.id),
+                mapOf(
+                    "lastMessageText" to clean.take(500),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "conversations/${conversation.id}/messages/${message.id}")
+        Result.failure(e)
+    }
+
     suspend fun startCall(
         conversationId: String,
         me: UserPrivate,

@@ -210,4 +210,13 @@ val StringsTr = AppStrings(
     aiQuickTranslate = "Çevir",
     aiQuickWrite = "Mesaj yaz",
     aiQuickAnalyzeImage = "Görseli açıkla",
+    pasteImage = "Görsel yapıştır",
+    noImageInClipboard = "Panoda görsel bulunamadı",
+    clipboardPasteHint = "Görsel eklemek için Ctrl+V veya Yapıştır kullanın",
+    imagePasted = "Görsel panodan yapıştırıldı",
+    addCaptionHint = "Açıklama ekle (isteğe bağlı)...",
+    editMessage = "Mesajı düzenle",
+    editingMessage = "Mesaj düzenleniyor",
+    editedLabel = "düzenlendi",
+    messageEdited = "Mesaj güncellendi",
 )

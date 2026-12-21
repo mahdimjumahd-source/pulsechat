@@ -135,6 +135,8 @@ service cloud.firestore {
              data.readByUids is list && data.readByUids.size() <= 50 &&
              (data.readByUids.size() == 0 || data.readByUids[0] is string) &&
              data.deletedForAll is bool &&
+             (!('edited' in data) || data.edited is bool) &&
+             (!('editedAt' in data) || isValidTimestamp(data.editedAt)) &&
              data.deletedForUids is list && data.deletedForUids.size() <= 50 &&
              (data.deletedForUids.size() == 0 || data.deletedForUids[0] is string) &&
              data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
@@ -362,6 +364,17 @@ service cloud.firestore {
                             incoming().deletedForAll == true &&
                             incoming().diff(existing()).affectedKeys().hasOnly([
                               'deletedForAll', 'text', 'mediaDataBase64', 'mediaName', 'updatedAt'
+                            ])) ||
+                           // Action 3: Sender edits own non-deleted message text
+                           (existing().senderId == request.auth.uid &&
+                            existing().deletedForAll == false &&
+                            existing().type in ['text', 'image', 'file'] &&
+                            incoming().text is string &&
+                            incoming().text.size() >= 1 &&
+                            incoming().text.size() <= 4000 &&
+                            incoming().edited == true &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'text', 'edited', 'editedAt', 'updatedAt'
                             ]))
                          );
 

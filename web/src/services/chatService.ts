@@ -547,6 +547,31 @@ export async function deleteMessageForEveryone(convId: string, msg: ChatMessage)
   });
 }
 
+export async function editMessage(
+  conv: Conversation,
+  msg: ChatMessage,
+  newText: string,
+  myUid: string
+): Promise<void> {
+  const clean = newText.trim().slice(0, 4000);
+  if (!clean) return;
+  const database = requireDb();
+  const batch = writeBatch(database);
+  batch.update(doc(database, "conversations", conv.id, "messages", msg.id), {
+    text: clean,
+    edited: true,
+    editedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  if (conv.lastMessageSenderId === myUid && conv.lastMessageText === msg.text) {
+    batch.update(doc(database, "conversations", conv.id), {
+      lastMessageText: clean.slice(0, 500),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  await batch.commit();
+}
+
 export async function createCallSession(params: {
   conversationId: string;
   me: UserPrivate;

@@ -235,6 +235,15 @@ data class AppStrings(
     val aiQuickTranslate: String,
     val aiQuickWrite: String,
     val aiQuickAnalyzeImage: String,
+    val pasteImage: String,
+    val noImageInClipboard: String,
+    val clipboardPasteHint: String,
+    val imagePasted: String,
+    val addCaptionHint: String,
+    val editMessage: String,
+    val editingMessage: String,
+    val editedLabel: String,
+    val messageEdited: String,
 )
 
 const val YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@mhdy_m7006"

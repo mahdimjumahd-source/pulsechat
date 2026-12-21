@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -97,6 +98,7 @@ import com.example.i18n.LocalAppStrings
 import com.example.ui.AiChatViewModel
 import com.example.ui.AiErrorKind
 import com.example.ui.theme.LocalPulseColors
+import com.example.util.MediaUtils
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 
@@ -609,6 +611,39 @@ fun AiChatScreen(
                         Icon(
                             Icons.Filled.AttachFile,
                             contentDescription = strings.aiAttachFile,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val pasted = MediaUtils.readClipboardImageBase64(
+                                context = context,
+                                maxDim = MAX_IMAGE_DIM,
+                                maxBase64Len = 1_500_000,
+                            )
+                            if (pasted != null) {
+                                pendingAttachment = AiAttachment(
+                                    name = pasted.third,
+                                    mimeType = "image/jpeg",
+                                    base64Data = pasted.first,
+                                )
+                                PulseSoundEngine.playClick()
+                                onShowMessage(strings.imagePasted)
+                            } else {
+                                onShowMessage(strings.noImageInClipboard)
+                            }
+                        },
+                        enabled = !uiState.isThinking,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                            .testTag("ai_paste_image_button"),
+                    ) {
+                        Icon(
+                            Icons.Filled.ContentPaste,
+                            contentDescription = strings.pasteImage,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
                         )

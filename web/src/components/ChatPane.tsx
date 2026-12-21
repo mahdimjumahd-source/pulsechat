@@ -3,11 +3,13 @@ import {
   ArrowRight,
   Check,
   CheckCheck,
+  ClipboardPaste,
   FileText,
   Image as ImageIcon,
   LogOut,
   Mic,
   Paperclip,
+  Pencil,
   Phone,
   Reply,
   Search,
@@ -29,6 +31,7 @@ import {
   compressImageFile,
   deleteMessageForEveryone,
   deleteMessageForMe,
+  editMessage,
   leaveGroup,
   markConversationRead,
   sendMessage,
@@ -91,6 +94,13 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
 
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
+  const [pendingPastedImage, setPendingPastedImage] = useState<{
+    name: string;
+    base64: string;
+    size: number;
+  } | null>(null);
+  const [activeMsgId, setActiveMsgId] = useState<string | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [query, setQuery] = useState("");
@@ -133,8 +143,93 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
       }
     : null;
 
+  async function stagePastedImageFile(file: File) {
+    const compressed = await compressImageFile(file);
+    if (!compressed) {
+      onNotify(t.fileTooLargeNotice);
+      return;
+    }
+    setEditingMsg(null);
+    setPendingPastedImage({
+      name: file.name || `pasted_${Date.now()}.jpg`,
+      base64: compressed.base64,
+      size: compressed.size,
+    });
+    onNotify(t.imagePasted);
+  }
+
+  async function handlePasteEvent(e: React.ClipboardEvent) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          await stagePastedImageFile(file);
+          return;
+        }
+      }
+    }
+  }
+
+  async function handlePasteButtonClick() {
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+      onNotify(t.clipboardPasteHint);
+      return;
+    }
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imageType = item.types.find((tp) => tp.startsWith("image/"));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          const ext = imageType.split("/")[1] || "png";
+          const file = new File([blob], `pasted_${Date.now()}.${ext}`, { type: imageType });
+          await stagePastedImageFile(file);
+          return;
+        }
+      }
+      onNotify(t.noImageInClipboard);
+    } catch {
+      onNotify(t.clipboardPasteHint);
+    }
+  }
+
   async function handleSendText() {
     const clean = text.trim();
+    if (editingMsg) {
+      if (!clean) return;
+      const target = editingMsg;
+      setEditingMsg(null);
+      setText("");
+      setTyping(conversation, me.userId, false).catch(() => {});
+      await editMessage(conversation, target, clean, me.userId);
+      onNotify(t.messageEdited);
+      return;
+    }
+    if (pendingPastedImage) {
+      const img = pendingPastedImage;
+      setPendingPastedImage(null);
+      setText("");
+      setShowEmoji(false);
+      setTyping(conversation, me.userId, false).catch(() => {});
+      await sendMessage({
+        conversation,
+        me,
+        type: "image",
+        text: clean || t.imageMessageLabel,
+        mediaName: img.name,
+        mediaMimeType: "image/jpeg",
+        mediaSizeBytes: img.size,
+        mediaDataBase64: img.base64,
+        replyTo,
+      });
+      playSendMessage();
+      setReplyTo(null);
+      return;
+    }
     if (!clean) return;
     setText("");
     setShowEmoji(false);
@@ -248,7 +343,10 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
   const availableToAdd = friends.filter((f) => !conversation.memberUids.includes(f.userId));
 
   return (
-    <div className="flex h-full flex-col bg-[#F5F8F7] dark:bg-[#0B1412]">
+    <div
+      className="flex h-full flex-col bg-[#F5F8F7] dark:bg-[#0B1412]"
+      onPaste={handlePasteEvent}
+    >
       {/* Header */}
       <header className="flex items-center gap-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#12201C] px-4 py-3">
         <button
@@ -369,6 +467,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
             return (
               <div key={msg.id} className={`flex group ${mine ? "justify-end" : "justify-start"}`}>
                 <div
+                  onClick={() => setActiveMsgId((cur) => (cur === msg.id ? null : msg.id))}
                   className={`max-w-[78%] sm:max-w-[65%] rounded-2xl px-3.5 py-2 shadow-sm ${
                     mine
                       ? "bg-[#D9F5EC] text-[#0B2E26] dark:bg-[#14473B] dark:text-[#E5F7F1]"
@@ -389,11 +488,16 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
                   {msg.deletedForAll ? (
                     <p className="text-sm italic opacity-60">{t.messageDeletedAll}</p>
                   ) : msg.type === "image" && msg.mediaDataBase64 ? (
-                    <img
-                      src={`data:image/jpeg;base64,${msg.mediaDataBase64}`}
-                      alt={msg.mediaName}
-                      className="max-h-64 rounded-xl object-cover"
-                    />
+                    <div className="space-y-1.5">
+                      <img
+                        src={`data:image/jpeg;base64,${msg.mediaDataBase64}`}
+                        alt={msg.mediaName}
+                        className="max-h-64 rounded-xl object-cover"
+                      />
+                      {msg.text && msg.text !== t.imageMessageLabel && (
+                        <p className="text-sm whitespace-pre-wrap break-words">{msg.text}</p>
+                      )}
+                    </div>
                   ) : msg.type === "voice" && msg.mediaDataBase64 ? (
                     <audio
                       controls
@@ -414,23 +518,68 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
                   )}
 
                   <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] opacity-65">
-                    <div className="hidden group-hover:flex items-center gap-1 me-2">
-                      <button onClick={() => setReplyTo(msg)} title={t.reply}>
+                    <div
+                      className={`${
+                        activeMsgId === msg.id ? "flex" : "hidden group-hover:flex"
+                      } items-center gap-1.5 me-2`}
+                      onClick={(ev) => ev.stopPropagation()}
+                    >
+                      <button
+                        onClick={() => {
+                          setEditingMsg(null);
+                          setReplyTo(msg);
+                          setActiveMsgId(null);
+                        }}
+                        title={t.reply}
+                        aria-label={t.reply}
+                        className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10"
+                      >
                         <Reply className="h-3.5 w-3.5" />
                       </button>
-                      <button onClick={() => deleteMessageForMe(conversation.id, msg, me.userId)} title={t.deleteForMe}>
+                      {mine && !msg.deletedForAll && ["text", "image", "file"].includes(msg.type) && (
+                        <button
+                          onClick={() => {
+                            setPendingPastedImage(null);
+                            setReplyTo(null);
+                            setEditingMsg(msg);
+                            setText(msg.text);
+                            setActiveMsgId(null);
+                          }}
+                          title={t.editMessage}
+                          aria-label={t.editMessage}
+                          className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10 text-[#096E5E] dark:text-[#43CFAF]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          deleteMessageForMe(conversation.id, msg, me.userId);
+                          setActiveMsgId(null);
+                        }}
+                        title={t.deleteForMe}
+                        aria-label={t.deleteForMe}
+                        className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10"
+                      >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                       {mine && !msg.deletedForAll && (
                         <button
-                          onClick={() => deleteMessageForEveryone(conversation.id, msg)}
-                          className="text-red-600"
+                          onClick={() => {
+                            deleteMessageForEveryone(conversation.id, msg);
+                            setActiveMsgId(null);
+                          }}
+                          className="rounded-full p-1 text-red-600 hover:bg-red-500/15"
                           title={t.deleteForEveryone}
+                          aria-label={t.deleteForEveryone}
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
                       )}
                     </div>
+                    {msg.edited && !msg.deletedForAll && (
+                      <span className="italic">{t.editedLabel} •</span>
+                    )}
                     <span>{timeStr}</span>
                     {mine && !msg.deletedForAll && (
                       isDelivered ? (
@@ -448,8 +597,51 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
         <div ref={endRef} />
       </div>
 
+      {/* Editing Bar */}
+      {editingMsg && (
+        <div className="flex items-center gap-2 border-t border-slate-200 dark:border-slate-800 bg-[#D4F2EA]/70 dark:bg-[#144239]/70 px-4 py-2 text-xs">
+          <Pencil className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF] shrink-0" />
+          <div className="flex-1 min-w-0">
+            <span className="font-bold text-[#096E5E] dark:text-[#43CFAF]">{t.editingMessage}</span>
+            <p className="truncate opacity-80">{editingMsg.text || editingMsg.mediaName}</p>
+          </div>
+          <button
+            onClick={() => {
+              setEditingMsg(null);
+              setText("");
+            }}
+            className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10"
+            aria-label={t.cancel}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Pasted Image Preview Bar */}
+      {pendingPastedImage && (
+        <div className="flex items-center gap-3 border-t border-slate-200 dark:border-slate-800 bg-[#D4F2EA]/50 dark:bg-[#144239]/50 px-4 py-2 text-xs">
+          <img
+            src={`data:image/jpeg;base64,${pendingPastedImage.base64}`}
+            alt={pendingPastedImage.name}
+            className="h-12 w-12 rounded-xl object-cover shrink-0 shadow-sm"
+          />
+          <div className="flex-1 min-w-0">
+            <span className="font-bold text-[#096E5E] dark:text-[#43CFAF]">{t.imagePasted}</span>
+            <p className="truncate opacity-80">{pendingPastedImage.name}</p>
+          </div>
+          <button
+            onClick={() => setPendingPastedImage(null)}
+            className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10"
+            aria-label={t.cancel}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Reply Bar */}
-      {replyTo && (
+      {replyTo && !editingMsg && (
         <div className="flex items-center gap-2 border-t border-slate-200 dark:border-slate-800 bg-[#EBF1EF] dark:bg-[#1B2E29] px-4 py-2 text-xs">
           <Reply className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF]" />
           <div className="flex-1 min-w-0">
@@ -483,10 +675,13 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
         <button onClick={() => setShowEmoji((e) => !e)} className="rounded-full p-2.5 hover:bg-slate-100 dark:hover:bg-[#1B2E29]" aria-label="Emoji">
           <Smile className="h-5 w-5 text-slate-500" />
         </button>
-        <button onClick={() => imgInputRef.current?.click()} className="rounded-full p-2.5 hover:bg-slate-100 dark:hover:bg-[#1B2E29]" aria-label={t.attachImage}>
+        <button onClick={() => imgInputRef.current?.click()} className="rounded-full p-2.5 hover:bg-slate-100 dark:hover:bg-[#1B2E29]" aria-label={t.attachImage} title={t.attachImage}>
           <ImageIcon className="h-5 w-5 text-slate-500" />
         </button>
-        <button onClick={() => fileInputRef.current?.click()} className="rounded-full p-2.5 hover:bg-slate-100 dark:hover:bg-[#1B2E29]" aria-label={t.attachFile}>
+        <button onClick={handlePasteButtonClick} className="rounded-full p-2.5 hover:bg-slate-100 dark:hover:bg-[#1B2E29]" aria-label={t.pasteImage} title={t.pasteImage}>
+          <ClipboardPaste className="h-5 w-5 text-slate-500" />
+        </button>
+        <button onClick={() => fileInputRef.current?.click()} className="rounded-full p-2.5 hover:bg-slate-100 dark:hover:bg-[#1B2E29]" aria-label={t.attachFile} title={t.attachFile}>
           <Paperclip className="h-5 w-5 text-slate-500" />
         </button>
 
@@ -496,23 +691,36 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
             setText(e.target.value);
             setTyping(conversation, me.userId, e.target.value.trim().length > 0).catch(() => {});
           }}
+          onPaste={handlePasteEvent}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               handleSendText();
+            } else if (e.key === "Escape" && editingMsg) {
+              setEditingMsg(null);
+              setText("");
             }
           }}
-          placeholder={recording ? t.recordingVoice : t.typeMessageHint}
-          className="flex-1 rounded-full border border-slate-200 dark:border-slate-700 bg-[#F5F8F7] dark:bg-[#0B1412] px-4 py-2.5 text-sm outline-none focus:border-[#096E5E]"
+          placeholder={
+            editingMsg
+              ? t.editingMessage
+              : pendingPastedImage
+              ? t.addCaptionHint
+              : recording
+              ? t.recordingVoice
+              : t.typeMessageHint
+          }
+          className="flex-1 min-w-0 rounded-full border border-slate-200 dark:border-slate-700 bg-[#F5F8F7] dark:bg-[#0B1412] px-4 py-2.5 text-sm outline-none focus:border-[#096E5E]"
         />
 
-        {text.trim() ? (
+        {text.trim() || pendingPastedImage ? (
           <button
             onClick={handleSendText}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#096E5E] text-white hover:bg-[#075347]"
-            aria-label={t.send}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#096E5E] text-white hover:bg-[#075347] transition"
+            aria-label={editingMsg ? t.save : t.send}
+            title={editingMsg ? t.save : t.send}
           >
-            <Send className="h-5 w-5" />
+            {editingMsg ? <Check className="h-5 w-5" /> : <Send className="h-5 w-5" />}
           </button>
         ) : (
           <button

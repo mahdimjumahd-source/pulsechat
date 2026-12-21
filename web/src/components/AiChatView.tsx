@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertCircle,
+  ClipboardPaste,
   Copy,
   FileText,
   History,
@@ -503,9 +504,67 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang, onNotify }) => 
         >
           <Paperclip className="h-5 w-5" />
         </button>
+        <button
+          onClick={async () => {
+            if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+              onNotify?.(t.clipboardPasteHint);
+              return;
+            }
+            try {
+              const items = await navigator.clipboard.read();
+              for (const item of items) {
+                const imageType = item.types.find((tp) => tp.startsWith("image/"));
+                if (imageType) {
+                  const blob = await item.getType(imageType);
+                  const ext = imageType.split("/")[1] || "png";
+                  const file = new File([blob], `pasted_${Date.now()}.${ext}`, { type: imageType });
+                  const att = await compressImageToAttachment(file);
+                  if (att) {
+                    setAttachment(att);
+                    playClick();
+                    onNotify?.(t.imagePasted);
+                  } else {
+                    onNotify?.(t.aiFileTooLarge);
+                  }
+                  return;
+                }
+              }
+              onNotify?.(t.noImageInClipboard);
+            } catch {
+              onNotify?.(t.clipboardPasteHint);
+            }
+          }}
+          disabled={storeState.thinking}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#D0F7EE]/70 dark:bg-[#0A3A35] text-[#007B68] dark:text-[#00E5B4] hover:scale-105 transition disabled:opacity-40"
+          aria-label={t.pasteImage}
+          title={t.pasteImage}
+        >
+          <ClipboardPaste className="h-5 w-5" />
+        </button>
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          onPaste={async (e) => {
+            const items = e.clipboardData?.items;
+            if (!items) return;
+            for (let i = 0; i < items.length; i++) {
+              if (items[i].type.startsWith("image/")) {
+                const file = items[i].getAsFile();
+                if (file) {
+                  e.preventDefault();
+                  const att = await compressImageToAttachment(file);
+                  if (att) {
+                    setAttachment(att);
+                    playClick();
+                    onNotify?.(t.imagePasted);
+                  } else {
+                    onNotify?.(t.aiFileTooLarge);
+                  }
+                  return;
+                }
+              }
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();

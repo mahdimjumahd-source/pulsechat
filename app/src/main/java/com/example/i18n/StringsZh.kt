@@ -210,4 +210,13 @@ val StringsZh = AppStrings(
     aiQuickTranslate = "翻译文本",
     aiQuickWrite = "帮我写消息",
     aiQuickAnalyzeImage = "解读图片",
+    pasteImage = "粘贴图片",
+    noImageInClipboard = "剪贴板中没有图片",
+    clipboardPasteHint = "按 Ctrl+V 或粘贴插入图片",
+    imagePasted = "已从剪贴板粘贴图片",
+    addCaptionHint = "添加说明（可选）...",
+    editMessage = "编辑消息",
+    editingMessage = "正在编辑消息",
+    editedLabel = "已编辑",
+    messageEdited = "消息已更新",
 )

@@ -636,6 +636,14 @@ private fun AuthenticatedPulseChat(
                     onSetTyping = { typing -> viewModel.setTyping(activeConversation, typing) },
                     onDeleteForMe = { msg -> viewModel.deleteMessageForMe(activeConversation.id, msg) },
                     onDeleteForEveryone = { msg -> viewModel.deleteMessageForEveryone(activeConversation.id, msg) },
+                    onEditMessage = { msg, newText ->
+                        viewModel.editMessage(activeConversation, msg, newText) { ok ->
+                            if (ok) {
+                                PulseSoundEngine.playClick()
+                                viewModel.postFeedback(strings.messageEdited)
+                            }
+                        }
+                    },
                     onStartVoiceCall = { peer ->
                         viewModel.initiateCall(activeConversation.id, peer, CallSession.TYPE_VOICE)
                     },

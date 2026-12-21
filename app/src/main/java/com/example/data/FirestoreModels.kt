@@ -121,6 +121,8 @@ data class ChatMessage(
     val deliveredToUids: List<String> = emptyList(),
     val readByUids: List<String> = emptyList(),
     val deletedForAll: Boolean = false,
+    val edited: Boolean = false,
+    val editedAt: Timestamp? = null,
     val deletedForUids: List<String> = emptyList(),
     val memberUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
