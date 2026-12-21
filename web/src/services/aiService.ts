@@ -1,12 +1,22 @@
-import { getGenerativeModel, type Content, type GenerativeModel } from "firebase/ai";
+import { getGenerativeModel, type Content, type GenerativeModel, type Part } from "firebase/ai";
 import { ai } from "../firebase";
 import type { AppLanguageCode } from "../types";
+
+export interface AiAttachment {
+  name: string;
+  mimeType: string;
+  base64Data?: string;
+  textContent?: string;
+}
 
 export interface AiChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
   createdAt: number;
+  attachmentName?: string;
+  attachmentMimeType?: string;
+  imageBase64?: string;
 }
 
 export interface AiChatSession {
@@ -21,6 +31,7 @@ export interface AiRepository {
     history: AiChatMessage[],
     prompt: string,
     lang: AppLanguageCode,
+    attachment?: AiAttachment | null,
     onPartialText?: (text: string) => void
   ): Promise<AiChatMessage>;
 }
@@ -34,7 +45,8 @@ const FALLBACK_TIMEOUT_MS = 35_000;
 const SYSTEM_INSTRUCTION =
   "You are PulseChat AI Assistant, a helpful, concise, and friendly assistant inside " +
   "the PulseChat messaging app created by Mahdi. Always reply clearly in the same language " +
-  "the user writes in (supporting Arabic, English, Chinese, Spanish, Russian, French, and Turkish fluently).";
+  "the user writes in (supporting Arabic, English, Chinese, Spanish, Russian, French, and Turkish fluently). " +
+  "You can analyze images, summarize documents, translate, write messages, explain code, and answer questions thoroughly.";
 
 const TRANSIENT_STATUS_RE = /\b(?:429|503|504)\b/;
 const NON_TRANSIENT_STATUS_RE = /\b(?:400|401|403)\b/;
@@ -65,7 +77,18 @@ export function loadAiSessions(): AiChatSession[] {
 export function saveAiSessions(sessions: AiChatSession[]) {
   try {
     localStorage.setItem(AI_HISTORY_KEY, JSON.stringify(sessions.slice(0, 50)));
-  } catch {}
+  } catch {
+    // If localStorage quota is hit by large image thumbnails, strip oldest thumbnails and retry
+    try {
+      const stripped = sessions.slice(0, 40).map((s) => ({
+        ...s,
+        messages: s.messages.map((m, idx) =>
+          idx < s.messages.length - 6 ? { ...m, imageBase64: undefined } : m
+        ),
+      }));
+      localStorage.setItem(AI_HISTORY_KEY, JSON.stringify(stripped));
+    } catch {}
+  }
 }
 
 export function createAiSession(title: string): AiChatSession {
@@ -124,14 +147,46 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+function buildUserParts(prompt: string, attachment?: AiAttachment | null): Part[] {
+  const parts: Part[] = [];
+  if (attachment) {
+    if (attachment.mimeType.startsWith("image/") && attachment.base64Data) {
+      parts.push({
+        inlineData: {
+          data: attachment.base64Data,
+          mimeType: attachment.mimeType,
+        },
+      });
+    } else if (attachment.textContent) {
+      parts.push({
+        text: `Attached file: ${attachment.name}\n\n${attachment.textContent.slice(0, 24000)}`,
+      });
+    } else if (attachment.base64Data) {
+      parts.push({
+        inlineData: {
+          data: attachment.base64Data,
+          mimeType: attachment.mimeType,
+        },
+      });
+    }
+  }
+  const clean = prompt.trim();
+  if (clean.length > 0) {
+    parts.push({ text: clean });
+  } else if (attachment) {
+    parts.push({ text: "Please analyze this attachment and explain what it contains." });
+  }
+  return parts;
+}
+
 async function streamWithModel(
   model: GenerativeModel,
   history: Content[],
-  prompt: string,
+  parts: Part[],
   onPartialText?: (text: string) => void
 ): Promise<string> {
   const chat = model.startChat({ history });
-  const result = await chat.sendMessageStream(prompt);
+  const result = await chat.sendMessageStream(parts);
   let full = "";
   for await (const chunk of result.stream) {
     const delta = chunk.text();
@@ -145,22 +200,34 @@ async function streamWithModel(
 
 /**
  * Live Gemini repository backed by Firebase AI Logic (`firebase/ai`) and App Check.
+ * Supports text, multimodal image analysis, and document/text attachments.
  * Never returns mock or placeholder replies; errors propagate directly to the UI.
  */
 export const geminiAiRepository: AiRepository = {
-  async reply(history, prompt, _lang, onPartialText) {
+  async reply(history, prompt, _lang, attachment, onPartialText) {
     const { primary, fallback } = getModels();
     const formattedHistory: Content[] = history
-      .filter((m) => m.text.trim().length > 0)
-      .map((m) => ({
-        role: m.role === "user" ? "user" : "model",
-        parts: [{ text: m.text }],
-      }));
+      .filter((m) => m.text.trim().length > 0 || Boolean(m.imageBase64))
+      .map((m) => {
+        const parts: Part[] = [];
+        if (m.attachmentName && m.role === "user") {
+          parts.push({ text: `[Attachment: ${m.attachmentName}]` });
+        }
+        if (m.text.trim().length > 0) {
+          parts.push({ text: m.text });
+        }
+        return {
+          role: m.role === "user" ? "user" : "model",
+          parts,
+        };
+      });
+
+    const userParts = buildUserParts(prompt, attachment);
 
     let text = "";
     try {
       text = await withTimeout(
-        streamWithModel(primary, formattedHistory, prompt, onPartialText),
+        streamWithModel(primary, formattedHistory, userParts, onPartialText),
         PRIMARY_TIMEOUT_MS
       );
     } catch (err) {
@@ -172,7 +239,7 @@ export const geminiAiRepository: AiRepository = {
         err
       );
       text = await withTimeout(
-        streamWithModel(fallback, formattedHistory, prompt, onPartialText),
+        streamWithModel(fallback, formattedHistory, userParts, onPartialText),
         FALLBACK_TIMEOUT_MS
       );
     }

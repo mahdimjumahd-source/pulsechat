@@ -183,6 +183,22 @@ export interface Strings {
   friendRequestsQueueTitle: string;
   noIncomingRequests: string;
   acceptAll: string;
+  aiAttachImage: string;
+  aiAttachFile: string;
+  aiVoiceInput: string;
+  aiVoiceListening: string;
+  aiVoiceUnsupported: string;
+  aiCopyReply: string;
+  aiCopiedReply: string;
+  aiRegenerate: string;
+  aiReplyReady: string;
+  aiFileTooLarge: string;
+  aiImagePromptHint: string;
+  aiSendImageHint: string;
+  aiQuickSummarize: string;
+  aiQuickTranslate: string;
+  aiQuickWrite: string;
+  aiQuickAnalyzeImage: string;
 }
 
 export const YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@mhdy_m7006";
@@ -353,6 +369,22 @@ const ar: Strings = {
   friendRequestsQueueTitle: "قائمة قبول الصداقات",
   noIncomingRequests: "لا توجد طلبات صداقة واردة حالياً",
   acceptAll: "قبول الكل",
+  aiAttachImage: "إرفاق صورة",
+  aiAttachFile: "إرفاق ملف",
+  aiVoiceInput: "إدخال صوتي",
+  aiVoiceListening: "جارٍ الاستماع...",
+  aiVoiceUnsupported: "الإدخال الصوتي غير مدعوم في هذا المتصفح",
+  aiCopyReply: "نسخ",
+  aiCopiedReply: "تم النسخ إلى الحافظة",
+  aiRegenerate: "إعادة التوليد",
+  aiReplyReady: "وصل رد المساعد الذكي",
+  aiFileTooLarge: "الملف كبير جداً (الحد الأقصى 4 ميجابايت)",
+  aiImagePromptHint: "حلّل هذه الصورة واشرح تفاصيلها",
+  aiSendImageHint: "اسأل عن المرفق...",
+  aiQuickSummarize: "لخّص لي نصاً",
+  aiQuickTranslate: "ترجم إلى الإنجليزية",
+  aiQuickWrite: "اكتب رسالة احترافية",
+  aiQuickAnalyzeImage: "اشرح صورة",
 };
 
 const en: Strings = {
@@ -521,6 +553,22 @@ const en: Strings = {
   friendRequestsQueueTitle: "Friend Requests Queue",
   noIncomingRequests: "No pending friend requests right now",
   acceptAll: "Accept All",
+  aiAttachImage: "Attach image",
+  aiAttachFile: "Attach file",
+  aiVoiceInput: "Voice input",
+  aiVoiceListening: "Listening...",
+  aiVoiceUnsupported: "Voice input is not supported in this browser",
+  aiCopyReply: "Copy",
+  aiCopiedReply: "Copied to clipboard",
+  aiRegenerate: "Regenerate",
+  aiReplyReady: "AI reply is ready",
+  aiFileTooLarge: "File is too large (max 4 MB)",
+  aiImagePromptHint: "Analyze this image and explain what you see",
+  aiSendImageHint: "Ask about the attachment...",
+  aiQuickSummarize: "Summarize text",
+  aiQuickTranslate: "Translate text",
+  aiQuickWrite: "Write a message",
+  aiQuickAnalyzeImage: "Explain an image",
 };
 
 const zh: Strings = {
@@ -678,6 +726,22 @@ const zh: Strings = {
   friendRequestsQueueTitle: "待处理好友请求",
   noIncomingRequests: "当前没有待处理的好友请求",
   acceptAll: "全部接受",
+  aiAttachImage: "添加图片",
+  aiAttachFile: "添加文件",
+  aiVoiceInput: "语音输入",
+  aiVoiceListening: "正在聆听...",
+  aiVoiceUnsupported: "当前浏览器不支持语音输入",
+  aiCopyReply: "复制",
+  aiCopiedReply: "已复制到剪贴板",
+  aiRegenerate: "重新生成",
+  aiReplyReady: "AI 回复已就绪",
+  aiFileTooLarge: "文件过大（最大 4 MB）",
+  aiImagePromptHint: "分析这张图片并说明内容",
+  aiSendImageHint: "询问关于附件的问题...",
+  aiQuickSummarize: "总结文本",
+  aiQuickTranslate: "翻译文本",
+  aiQuickWrite: "帮我写消息",
+  aiQuickAnalyzeImage: "解读图片",
 };
 
 const es: Strings = {
@@ -786,6 +850,22 @@ const es: Strings = {
   friendRequestsQueueTitle: "Cola de solicitudes",
   noIncomingRequests: "No hay solicitudes de amistad pendientes",
   acceptAll: "Aceptar todo",
+  aiAttachImage: "Adjuntar imagen",
+  aiAttachFile: "Adjuntar archivo",
+  aiVoiceInput: "Entrada de voz",
+  aiVoiceListening: "Escuchando...",
+  aiVoiceUnsupported: "La entrada de voz no es compatible",
+  aiCopyReply: "Copiar",
+  aiCopiedReply: "Copiado al portapapeles",
+  aiRegenerate: "Regenerar",
+  aiReplyReady: "La respuesta de IA está lista",
+  aiFileTooLarge: "Archivo demasiado grande (máx. 4 MB)",
+  aiImagePromptHint: "Analiza esta imagen y explica qué ves",
+  aiSendImageHint: "Pregunta sobre el archivo adjunto...",
+  aiQuickSummarize: "Resumir texto",
+  aiQuickTranslate: "Traducir texto",
+  aiQuickWrite: "Escribir un mensaje",
+  aiQuickAnalyzeImage: "Explicar imagen",
 };
 
 const ru: Strings = {
@@ -894,6 +974,22 @@ const ru: Strings = {
   friendRequestsQueueTitle: "Заявки в друзья",
   noIncomingRequests: "Сейчас нет входящих заявок",
   acceptAll: "Принять все",
+  aiAttachImage: "Прикрепить фото",
+  aiAttachFile: "Прикрепить файл",
+  aiVoiceInput: "Голосовой ввод",
+  aiVoiceListening: "Слушаю...",
+  aiVoiceUnsupported: "Голосовой ввод не поддерживается",
+  aiCopyReply: "Копировать",
+  aiCopiedReply: "Скопировано",
+  aiRegenerate: "Повторить ответ",
+  aiReplyReady: "Ответ ИИ готов",
+  aiFileTooLarge: "Файл слишком большой (макс. 4 МБ)",
+  aiImagePromptHint: "Проанализируй это изображение",
+  aiSendImageHint: "Спросите о вложении...",
+  aiQuickSummarize: "Краткий пересказ",
+  aiQuickTranslate: "Перевести текст",
+  aiQuickWrite: "Написать сообщение",
+  aiQuickAnalyzeImage: "Объяснить фото",
 };
 
 const fr: Strings = {
@@ -1002,6 +1098,22 @@ const fr: Strings = {
   friendRequestsQueueTitle: "Demandes d'amis",
   noIncomingRequests: "Aucune demande d'ami en attente",
   acceptAll: "Tout accepter",
+  aiAttachImage: "Joindre une image",
+  aiAttachFile: "Joindre un fichier",
+  aiVoiceInput: "Dictée vocale",
+  aiVoiceListening: "Écoute...",
+  aiVoiceUnsupported: "La dictée vocale n'est pas disponible",
+  aiCopyReply: "Copier",
+  aiCopiedReply: "Copié dans le presse-papiers",
+  aiRegenerate: "Régénérer",
+  aiReplyReady: "Réponse de l'IA prête",
+  aiFileTooLarge: "Fichier trop volumineux (max 4 Mo)",
+  aiImagePromptHint: "Analyse cette image",
+  aiSendImageHint: "Pose une question sur la pièce jointe...",
+  aiQuickSummarize: "Résumer un texte",
+  aiQuickTranslate: "Traduire un texte",
+  aiQuickWrite: "Rédiger un message",
+  aiQuickAnalyzeImage: "Expliquer une image",
 };
 
 const tr: Strings = {
@@ -1110,6 +1222,22 @@ const tr: Strings = {
   friendRequestsQueueTitle: "Arkadaşlık İstekleri",
   noIncomingRequests: "Bekleyen arkadaşlık isteği yok",
   acceptAll: "Tümünü Kabul Et",
+  aiAttachImage: "Görsel ekle",
+  aiAttachFile: "Dosya ekle",
+  aiVoiceInput: "Sesli giriş",
+  aiVoiceListening: "Dinleniyor...",
+  aiVoiceUnsupported: "Sesli giriş bu tarayıcıda desteklenmiyor",
+  aiCopyReply: "Kopyala",
+  aiCopiedReply: "Panoya kopyalandı",
+  aiRegenerate: "Yeniden oluştur",
+  aiReplyReady: "Yapay zeka yanıtı hazır",
+  aiFileTooLarge: "Dosya çok büyük (en fazla 4 MB)",
+  aiImagePromptHint: "Bu görseli analiz et",
+  aiSendImageHint: "Ek hakkında soru sor...",
+  aiQuickSummarize: "Metni özetle",
+  aiQuickTranslate: "Çevir",
+  aiQuickWrite: "Mesaj yaz",
+  aiQuickAnalyzeImage: "Görseli açıkla",
 };
 
 export const TRANSLATIONS: Record<AppLanguageCode, Strings> = {

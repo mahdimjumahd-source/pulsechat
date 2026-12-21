@@ -122,6 +122,7 @@ import com.example.audio.PulseSoundEngine
 import com.example.audio.RingtoneOption
 import com.example.ai.configureAppCheck
 import com.example.notifications.PulseNotificationHelper
+import com.example.ui.AiChatViewModel
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.FriendRequestsQueueCard
 import com.example.ui.theme.LocalPulseColors
@@ -443,6 +444,19 @@ private fun AuthenticatedPulseChat(
     var showFriendRequestsSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val pulse = LocalPulseColors.current
+
+    // Activity-scoped AI ViewModel so switching tabs NEVER cancels an in-flight Gemini request
+    val aiChatViewModel: AiChatViewModel = viewModel()
+    val aiState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
+    var lastHandledAiEvent by remember { mutableStateOf(aiState.completedEventCounter) }
+    LaunchedEffect(aiState.completedEventCounter) {
+        if (aiState.completedEventCounter > lastHandledAiEvent) {
+            lastHandledAiEvent = aiState.completedEventCounter
+            if (currentTab != MainTab.AI) {
+                snackbarHostState.showSnackbar(strings.aiReplyReady)
+            }
+        }
+    }
 
     // Navigate directly to the conversation/tab when user taps a notification
     LaunchedEffect(pendingConversationId, pendingTargetTab) {
@@ -781,6 +795,7 @@ private fun AuthenticatedPulseChat(
                                                 val badgeCount = when (tab) {
                                                     MainTab.CHATS -> totalUnreadChats
                                                     MainTab.FRIENDS -> pendingIncomingCount
+                                                    MainTab.AI -> if (aiState.isThinking && currentTab != MainTab.AI) 1 else 0
                                                     else -> 0
                                                 }
                                                 Surface(
@@ -971,7 +986,10 @@ private fun AuthenticatedPulseChat(
                                                     viewModel.createGroup(title, members) {}
                                                 },
                                             )
-                                            MainTab.AI -> AiChatScreen()
+                                            MainTab.AI -> AiChatScreen(
+                                                aiViewModel = aiChatViewModel,
+                                                onShowMessage = { msg -> viewModel.postFeedback(msg) },
+                                            )
                                             MainTab.PROFILE -> ProfileScreen(
                                                 user = userPrivate,
                                                 themeMode = themeMode,

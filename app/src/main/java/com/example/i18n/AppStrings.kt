@@ -219,6 +219,22 @@ data class AppStrings(
     val friendRequestsQueueTitle: String,
     val noIncomingRequests: String,
     val acceptAll: String,
+    val aiAttachImage: String,
+    val aiAttachFile: String,
+    val aiVoiceInput: String,
+    val aiVoiceListening: String,
+    val aiVoiceUnsupported: String,
+    val aiCopyReply: String,
+    val aiCopiedReply: String,
+    val aiRegenerate: String,
+    val aiReplyReady: String,
+    val aiFileTooLarge: String,
+    val aiImagePromptHint: String,
+    val aiSendImageHint: String,
+    val aiQuickSummarize: String,
+    val aiQuickTranslate: String,
+    val aiQuickWrite: String,
+    val aiQuickAnalyzeImage: String,
 )
 
 const val YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@mhdy_m7006"

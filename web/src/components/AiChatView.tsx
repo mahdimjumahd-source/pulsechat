@@ -1,7 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertCircle,
+  Copy,
+  FileText,
   History,
+  Image as ImageIcon,
+  Mic,
+  MicOff,
+  Paperclip,
   Plus,
   RefreshCw,
   Send,
@@ -11,217 +17,322 @@ import {
 } from "lucide-react";
 import type { AppLanguageCode } from "../types";
 import type { Strings } from "../i18n/translations";
-import {
-  createAiSession,
-  geminiAiRepository,
-  loadAiSessions,
-  saveAiSessions,
-  type AiChatMessage,
-  type AiChatSession,
-} from "../services/aiService";
-import { playClick, playReceiveMessage, playSendMessage } from "../services/soundEffects";
+import type { AiAttachment } from "../services/aiService";
+import { aiChatStore } from "../services/aiChatStore";
+import { playClick } from "../services/soundEffects";
 
 interface AiChatViewProps {
   t: Strings;
   lang: AppLanguageCode;
+  onNotify?: (msg: string) => void;
 }
 
-export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
-  const [sessions, setSessions] = useState<AiChatSession[]>(() => loadAiSessions());
-  const [activeId, setActiveId] = useState<string | null>(() => {
-    const loaded = loadAiSessions();
-    return loaded.length > 0 ? loaded[0].id : null;
+const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MB
+const MAX_IMAGE_DIM = 1280;
+
+async function compressImageToAttachment(file: File): Promise<AiAttachment | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onload = () => {
+        const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.width, img.height, 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+        const base64 = dataUrl.split(",")[1] || "";
+        resolve({
+          name: file.name || "image.jpg",
+          mimeType: "image/jpeg",
+          base64Data: base64,
+        });
+      };
+      img.onerror = () => resolve(null);
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
   });
+}
+
+async function readFileToAttachment(file: File): Promise<AiAttachment | null> {
+  if (file.size > MAX_FILE_BYTES) return null;
+  const isText =
+    file.type.startsWith("text/") ||
+    file.type === "application/json" ||
+    /\.(md|csv|txt|js|ts|py|kt|java|html|css|json)$/i.test(file.name);
+  if (isText) {
+    const textContent = await file.text();
+    return {
+      name: file.name,
+      mimeType: file.type || "text/plain",
+      textContent,
+    };
+  }
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const base64Data = dataUrl.split(",")[1] || "";
+      resolve({
+        name: file.name,
+        mimeType: file.type || "application/octet-stream",
+        base64Data,
+      });
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
+
+export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang, onNotify }) => {
+  const storeState = useSyncExternalStore(
+    aiChatStore.subscribe,
+    aiChatStore.getState,
+    aiChatStore.getState
+  );
+
   const [input, setInput] = useState("");
-  const [thinking, setThinking] = useState(false);
-  const [streamingText, setStreamingText] = useState("");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<AiAttachment | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [listening, setListening] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
-  const activeSession = sessions.find((s) => s.id === activeId) || null;
+  const activeSession =
+    storeState.sessions.find((s) => s.id === storeState.activeId) || null;
   const messages = activeSession?.messages || [];
-
-  useEffect(() => {
-    saveAiSessions(sessions);
-  }, [sessions]);
+  const isThinkingHere =
+    storeState.thinking && storeState.thinkingSessionId === storeState.activeId;
+  const streamingHere = isThinkingHere ? storeState.streamingText : "";
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, streamingText.length, thinking]);
+  }, [messages.length, streamingHere.length, isThinkingHere]);
 
-  function handleNewChat() {
-    playClick();
-    setActiveId(null);
-    setErrorMsg(null);
-    setLastFailedPrompt(null);
-    setStreamingText("");
-    setShowHistory(false);
-  }
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
 
-  function handleDeleteSession(id: string) {
-    playClick();
-    setSessions((prev) => {
-      const next = prev.filter((s) => s.id !== id);
-      if (activeId === id) {
-        setActiveId(next.length > 0 ? next[0].id : null);
-      }
-      return next;
+  function handleSend() {
+    const clean = input.trim();
+    if ((!clean && !attachment) || storeState.thinking) return;
+    const promptToSend =
+      !clean && attachment?.mimeType.startsWith("image/")
+        ? t.aiImagePromptHint
+        : clean;
+    const att = attachment;
+    setInput("");
+    setAttachment(null);
+    void aiChatStore.sendPrompt({
+      rawText: promptToSend,
+      lang,
+      attachment: att,
     });
   }
 
-  async function handleSend(overridePrompt?: string, isRetry = false) {
-    const clean = (overridePrompt ?? input).trim();
-    if (!clean || thinking) return;
-
-    if (!isRetry) setInput("");
-    setErrorMsg(null);
-    setLastFailedPrompt(null);
-    setStreamingText("");
-    playSendMessage();
-
-    const userMsg: AiChatMessage = {
-      id: `u_${Date.now()}`,
-      role: "user",
-      text: clean,
-      createdAt: Date.now(),
-    };
-
-    let targetId = activeId;
-    let historyBefore: AiChatMessage[] = [];
-
-    if (!targetId) {
-      const created = createAiSession(clean);
-      targetId = created.id;
-      const updated = {
-        ...created,
-        messages: [userMsg],
-        updatedAt: Date.now(),
-      };
-      setSessions((prev) => [updated, ...prev]);
-      setActiveId(targetId);
-    } else {
-      const existing = sessions.find((s) => s.id === targetId);
-      const rawHistory = existing?.messages || [];
-      historyBefore = isRetry
-        ? rawHistory.filter(
-            (m, i) => !(i === rawHistory.length - 1 && m.role === "user" && m.text === clean)
-          )
-        : rawHistory;
-      setSessions((prev) =>
-        prev
-          .map((s) =>
-            s.id === targetId
-              ? {
-                  ...s,
-                  messages: [...historyBefore, userMsg],
-                  updatedAt: Date.now(),
-                }
-              : s
-          )
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-      );
+  async function handleImageSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > MAX_FILE_BYTES * 2.5) {
+      onNotify?.(t.aiFileTooLarge);
+      return;
     }
-
-    setThinking(true);
-    try {
-      const reply = await geminiAiRepository.reply(
-        historyBefore,
-        clean,
-        lang,
-        (partial) => {
-          setStreamingText(partial);
-        }
-      );
-      setSessions((prev) =>
-        prev
-          .map((s) =>
-            s.id === targetId
-              ? {
-                  ...s,
-                  messages: [...s.messages, reply],
-                  updatedAt: Date.now(),
-                }
-              : s
-          )
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-      );
-      playReceiveMessage();
-    } catch (err) {
-      console.error("Gemini AI error:", err);
-      const raw = err instanceof Error ? err.message : String(err);
-      if (raw === "AI_TIMEOUT") {
-        setErrorMsg(t.aiErrorTimeout);
-      } else if (raw === "EMPTY_MODEL_RESPONSE") {
-        setErrorMsg(t.aiErrorEmpty);
-      } else if (raw === "FIREBASE_NOT_CONFIGURED") {
-        setErrorMsg(t.missingConfigBody);
-      } else {
-        setErrorMsg(`${t.aiErrorConnection} ${raw}`);
-      }
-      setLastFailedPrompt(clean);
-    } finally {
-      setStreamingText("");
-      setThinking(false);
+    const att = await compressImageToAttachment(file);
+    if (att) {
+      playClick();
+      setAttachment(att);
+    } else {
+      onNotify?.(t.aiFileTooLarge);
     }
   }
 
+  async function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const att = await readFileToAttachment(file);
+    if (att) {
+      playClick();
+      setAttachment(att);
+    } else {
+      onNotify?.(t.aiFileTooLarge);
+    }
+  }
+
+  function handleVoiceToggle() {
+    playClick();
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const win = window as unknown as Record<string, unknown>;
+    const SpeechRec = (win.SpeechRecognition || win.webkitSpeechRecognition) as
+      | (new () => {
+          lang: string;
+          interimResults: boolean;
+          continuous: boolean;
+          onresult: (ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void;
+          onerror: () => void;
+          onend: () => void;
+          start: () => void;
+          stop: () => void;
+        })
+      | undefined;
+    if (!SpeechRec) {
+      onNotify?.(t.aiVoiceUnsupported);
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = lang === "ar" ? "ar-SA" : lang;
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.onresult = (ev) => {
+      const last = ev.results[ev.results.length - 1];
+      const spoken = last?.[0]?.transcript?.trim();
+      if (spoken) {
+        setInput((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  }
+
+  async function handleCopy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      playClick();
+      onNotify?.(t.aiCopiedReply);
+    } catch {}
+  }
+
+  const errorText = storeState.error
+    ? storeState.error.type === "timeout"
+      ? t.aiErrorTimeout
+      : storeState.error.type === "empty"
+      ? t.aiErrorEmpty
+      : storeState.error.type === "missing_config"
+      ? t.missingConfigBody
+      : `${t.aiErrorConnection} ${storeState.error.detail}`
+    : null;
+
   return (
-    <div className="flex h-full flex-col bg-[#F5F8F7] dark:bg-[#0B1412]">
-      {/* Header */}
-      <header className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#12201C] px-4 py-3">
+    <div className="flex h-full flex-col bg-transparent">
+      {/* Hidden pickers */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleImageSelected}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf,.txt,.md,.csv,.json,.js,.ts,.py,.kt,.java,.html,.css,application/pdf,text/*"
+        className="hidden"
+        onChange={handleFileSelected}
+      />
+
+      {/* Futuristic Glass Header */}
+      <header className="glass-panel flex items-center justify-between gap-2 rounded-b-3xl border-b px-4 py-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#096E5E] to-[#18B86A] text-white shadow-sm">
+          <div className="aurora-gradient-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white">
             <Sparkles className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="truncate font-bold text-sm sm:text-base">{t.tabAi}</div>
-            <div className="truncate text-[11px] text-slate-500">
+            <div className="truncate font-bold text-sm sm:text-base">
               {activeSession ? activeSession.title : t.aiWelcomeTitle}
             </div>
+            {storeState.thinking && (
+              <div className="text-[11px] font-semibold text-[#007B68] dark:text-[#00E5B4]">
+                {t.aiThinking}
+              </div>
+            )}
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             onClick={() => {
               playClick();
-              setShowHistory((v) => !v);
+              setShowHistory(true);
             }}
-            className="flex h-10 items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-3 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-[#1B2E29] transition"
+            className="glass-card flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-bold text-[#007B68] dark:text-[#00E5B4] hover:scale-105 transition"
             aria-label={t.aiHistoryTitle}
             title={t.aiHistoryTitle}
           >
-            <History className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF]" />
+            <History className="h-4 w-4" />
             <span className="hidden sm:inline">{t.aiHistoryTitle}</span>
           </button>
           <button
-            onClick={handleNewChat}
-            className="flex h-10 items-center gap-1.5 rounded-full bg-[#096E5E] hover:bg-[#075347] text-white px-3.5 text-xs font-semibold shadow-sm transition"
+            onClick={() => {
+              aiChatStore.startNewChat();
+              setShowHistory(false);
+            }}
+            className="aurora-gradient-btn flex h-10 items-center gap-1.5 rounded-full text-white px-4 text-xs font-bold hover:scale-105 transition"
             aria-label={t.aiNewChat}
             title={t.aiNewChat}
           >
             <Plus className="h-4 w-4" />
-            <span>{t.aiNewChat}</span>
+            <span className="hidden sm:inline">{t.aiNewChat}</span>
           </button>
         </div>
       </header>
 
       {/* Messages Area */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-        {messages.length === 0 && !thinking && !streamingText ? (
-          <div className="flex h-full flex-col items-center justify-center text-center space-y-3 py-10 px-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#D4F2EA] dark:bg-[#144239] text-[#096E5E] dark:text-[#43CFAF]">
-              <Sparkles className="h-8 w-8" />
+        {messages.length === 0 && !isThinkingHere && !streamingHere ? (
+          <div className="flex h-full flex-col items-center justify-center text-center space-y-4 py-10 px-4">
+            <div className="aurora-gradient-btn flex h-20 w-20 items-center justify-center rounded-full text-white">
+              <Sparkles className="h-10 w-10" />
             </div>
-            <h2 className="text-lg font-bold">{t.aiWelcomeTitle}</h2>
-            <p className="max-w-sm text-xs sm:text-sm text-slate-500 leading-relaxed">
+            <h2 className="text-xl font-bold">{t.aiWelcomeTitle}</h2>
+            <p className="max-w-sm text-xs sm:text-sm text-slate-500 dark:text-[#8FB8B5] leading-relaxed">
               {t.aiWelcomeSubtitle}
             </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              {[
+                { label: t.aiQuickSummarize, action: () => setInput(`${t.aiQuickSummarize}: `) },
+                { label: t.aiQuickTranslate, action: () => setInput(`${t.aiQuickTranslate}: `) },
+                { label: t.aiQuickWrite, action: () => setInput(`${t.aiQuickWrite}: `) },
+                { label: t.aiQuickAnalyzeImage, action: () => imageInputRef.current?.click() },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  onClick={() => {
+                    playClick();
+                    chip.action();
+                  }}
+                  className="glass-card flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold hover:scale-105 transition"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[#007B68] dark:text-[#00E5B4]" />
+                  <span>{chip.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
-          messages.map((msg) => {
+          messages.map((msg, idx) => {
             const isUser = msg.role === "user";
+            const isLastAssistant = !isUser && idx === messages.length - 1;
             const timeStr = new Date(msg.createdAt).toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",
@@ -229,49 +340,86 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
             return (
               <div
                 key={msg.id}
-                className={`flex ${isUser ? "justify-end" : "justify-start"}`}
+                className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
               >
                 <div
-                  className={`max-w-[82%] sm:max-w-[68%] rounded-2xl px-4 py-2.5 shadow-sm ${
+                  className={`max-w-[84%] sm:max-w-[70%] rounded-3xl px-4 py-3 ${
                     isUser
-                      ? "bg-[#D9F5EC] text-[#0B2E26] dark:bg-[#14473B] dark:text-[#E5F7F1]"
-                      : "bg-white text-[#12211D] dark:bg-[#192B26] dark:text-[#E5F0EC] border border-slate-200/70 dark:border-slate-700/60"
+                      ? "aurora-gradient-btn text-white"
+                      : "glass-card text-[#082022] dark:text-[#E6F7F4]"
                   }`}
                 >
                   {!isUser && (
-                    <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[#096E5E] dark:text-[#43CFAF]">
+                    <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[#007B68] dark:text-[#00E5B4]">
                       <Sparkles className="h-3.5 w-3.5" />
                       <span>{t.tabAi}</span>
                     </div>
                   )}
-                  <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">
-                    {msg.text}
-                  </p>
-                  <div className="mt-1 text-end text-[10px] opacity-60">{timeStr}</div>
+                  {msg.imageBase64 && (
+                    <img
+                      src={`data:${msg.attachmentMimeType || "image/jpeg"};base64,${msg.imageBase64}`}
+                      alt={msg.attachmentName || t.aiAttachImage}
+                      className="mb-2 max-h-64 w-full rounded-2xl object-cover"
+                    />
+                  )}
+                  {!msg.imageBase64 && msg.attachmentName && isUser && (
+                    <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">
+                      <FileText className="h-3.5 w-3.5" />
+                      <span className="truncate max-w-[200px]">{msg.attachmentName}</span>
+                    </div>
+                  )}
+                  {msg.text && (
+                    <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">
+                      {msg.text}
+                    </p>
+                  )}
+                  <div className="mt-1 text-end text-[10px] opacity-65">{timeStr}</div>
                 </div>
+                {!isUser && msg.text && (
+                  <div className="mt-1 flex items-center gap-1 px-1">
+                    <button
+                      onClick={() => void handleCopy(msg.text)}
+                      className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] text-slate-500 dark:text-[#8FB8B5] transition"
+                      aria-label={t.aiCopyReply}
+                      title={t.aiCopyReply}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                    {isLastAssistant && !storeState.thinking && (
+                      <button
+                        onClick={() => aiChatStore.regenerateLastReply(lang)}
+                        className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] text-slate-500 dark:text-[#8FB8B5] transition"
+                        aria-label={t.aiRegenerate}
+                        title={t.aiRegenerate}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })
         )}
 
-        {streamingText && (
+        {streamingHere && (
           <div className="flex justify-start">
-            <div className="max-w-[82%] sm:max-w-[68%] rounded-2xl px-4 py-2.5 shadow-sm bg-white text-[#12211D] dark:bg-[#192B26] dark:text-[#E5F0EC] border border-slate-200/70 dark:border-slate-700/60">
-              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[#096E5E] dark:text-[#43CFAF]">
+            <div className="glass-card max-w-[84%] sm:max-w-[70%] rounded-3xl px-4 py-3 text-[#082022] dark:text-[#E6F7F4]">
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[#007B68] dark:text-[#00E5B4]">
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>{t.tabAi}</span>
               </div>
               <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">
-                {streamingText}
+                {streamingHere}
               </p>
             </div>
           </div>
         )}
 
-        {thinking && !streamingText && (
+        {isThinkingHere && !streamingHere && (
           <div className="flex justify-start">
-            <div className="inline-flex items-center gap-2 rounded-2xl bg-white dark:bg-[#192B26] border border-slate-200/70 dark:border-slate-700/60 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300 shadow-sm">
-              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#096E5E] border-t-transparent" />
+            <div className="glass-card inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold text-slate-600 dark:text-[#8FB8B5]">
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#00997E] dark:border-[#00E5B4] border-t-transparent" />
               <span>{t.aiThinking}</span>
             </div>
           </div>
@@ -279,17 +427,25 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
         <div ref={endRef} />
       </div>
 
-      {/* Real Error Banner (never replaced with mock/demo replies) */}
-      {errorMsg && (
-        <div className="mx-3 mb-2 flex items-start gap-2.5 rounded-2xl border border-red-300/70 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-xs text-red-900 dark:text-red-200">
+      {/* Real Error Banner */}
+      {errorText && (
+        <div className="mx-3 mb-2 flex items-start gap-2.5 rounded-2xl border border-red-300/70 dark:border-red-800 bg-red-50/90 dark:bg-red-950/50 px-3.5 py-2.5 text-xs text-red-900 dark:text-red-200 backdrop-blur-md">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
           <div className="flex-1 min-w-0">
             <div className="font-bold">{t.aiErrorTitle}</div>
-            <p className="mt-0.5 break-words leading-relaxed">{errorMsg}</p>
+            <p className="mt-0.5 break-words leading-relaxed">{errorText}</p>
           </div>
-          {lastFailedPrompt && (
+          {storeState.lastFailed && (
             <button
-              onClick={() => handleSend(lastFailedPrompt, true)}
+              onClick={() =>
+                void aiChatStore.sendPrompt({
+                  rawText: storeState.lastFailed!.prompt,
+                  lang,
+                  attachment: storeState.lastFailed!.attachment,
+                  isRetry: true,
+                  targetSessionOverride: storeState.lastFailed!.sessionId,
+                })
+              }
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-600/10 hover:bg-red-600/20 text-red-700 dark:text-red-300 transition"
               aria-label={t.aiRetry}
               title={t.aiRetry}
@@ -300,8 +456,53 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
         </div>
       )}
 
-      {/* Composer */}
-      <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#12201C] px-3 py-2.5 flex items-center gap-2">
+      {/* Pending Attachment Preview */}
+      {attachment && (
+        <div className="glass-card mx-3 mb-1.5 flex items-center gap-3 rounded-2xl px-3 py-2">
+          {attachment.mimeType.startsWith("image/") && attachment.base64Data ? (
+            <img
+              src={`data:${attachment.mimeType};base64,${attachment.base64Data}`}
+              alt={attachment.name}
+              className="h-11 w-11 rounded-xl object-cover shrink-0"
+            />
+          ) : (
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#D0F7EE] dark:bg-[#0A3A35] text-[#007B68] dark:text-[#00E5B4]">
+              <FileText className="h-5 w-5" />
+            </div>
+          )}
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+            {attachment.name}
+          </span>
+          <button
+            onClick={() => setAttachment(null)}
+            className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-slate-200/70 dark:hover:bg-[#10242A] transition"
+            aria-label={t.close}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Futuristic Glass Composer */}
+      <div className="glass-panel flex items-center gap-2 rounded-t-3xl border-t px-3 py-2.5">
+        <button
+          onClick={() => imageInputRef.current?.click()}
+          disabled={storeState.thinking}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#D0F7EE]/70 dark:bg-[#0A3A35] text-[#007B68] dark:text-[#00E5B4] hover:scale-105 transition disabled:opacity-40"
+          aria-label={t.aiAttachImage}
+          title={t.aiAttachImage}
+        >
+          <ImageIcon className="h-5 w-5" />
+        </button>
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          disabled={storeState.thinking}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#D0F7EE]/70 dark:bg-[#0A3A35] text-[#007B68] dark:text-[#00E5B4] hover:scale-105 transition disabled:opacity-40"
+          aria-label={t.aiAttachFile}
+          title={t.aiAttachFile}
+        >
+          <Paperclip className="h-5 w-5" />
+        </button>
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -311,66 +512,87 @@ export const AiChatView: React.FC<AiChatViewProps> = ({ t, lang }) => {
               handleSend();
             }
           }}
-          placeholder={t.aiInputHint}
-          className="flex-1 rounded-full border border-slate-200 dark:border-slate-700 bg-[#F5F8F7] dark:bg-[#0B1412] px-4 py-2.5 text-sm outline-none focus:border-[#096E5E]"
+          placeholder={attachment ? t.aiSendImageHint : t.aiInputHint}
+          className="flex-1 min-w-0 rounded-full border border-[#007B68]/20 dark:border-[#00E5B4]/25 bg-white/80 dark:bg-[#050B0D]/60 px-4 py-2.5 text-sm outline-none focus:border-[#00997E] dark:focus:border-[#00E5B4]"
         />
-        <button
-          onClick={() => handleSend()}
-          disabled={!input.trim() || thinking}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#096E5E] hover:bg-[#075347] text-white disabled:opacity-40 transition"
-          aria-label={t.send}
-        >
-          <Send className="h-5 w-5" />
-        </button>
+        {!input.trim() && !attachment ? (
+          <button
+            onClick={handleVoiceToggle}
+            disabled={storeState.thinking}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition hover:scale-105 disabled:opacity-40 ${
+              listening
+                ? "bg-red-600 text-white animate-pulse"
+                : "bg-[#D0F7EE]/80 dark:bg-[#0A3A35] text-[#007B68] dark:text-[#00E5B4]"
+            }`}
+            aria-label={t.aiVoiceInput}
+            title={listening ? t.aiVoiceListening : t.aiVoiceInput}
+          >
+            {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          </button>
+        ) : (
+          <button
+            onClick={handleSend}
+            disabled={storeState.thinking}
+            className="aurora-gradient-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white hover:scale-105 disabled:opacity-40 transition"
+            aria-label={t.send}
+          >
+            <Send className="h-5 w-5" />
+          </button>
+        )}
       </div>
 
       {/* History Drawer Modal */}
       {showHistory && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#12201C] p-5 shadow-2xl space-y-3">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+          onClick={() => setShowHistory(false)}
+        >
+          <div
+            className="glass-card w-full max-w-md rounded-3xl p-5 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">{t.aiHistoryTitle}</h3>
               <button
                 onClick={() => setShowHistory(false)}
-                className="rounded-full p-2 hover:bg-slate-100 dark:hover:bg-[#1B2E29]"
+                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-200/70 dark:hover:bg-[#10242A]"
                 aria-label={t.close}
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            {sessions.length === 0 ? (
-              <p className="py-8 text-center text-sm text-slate-500">{t.aiEmptyHistory}</p>
+            {storeState.sessions.length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-500 dark:text-[#8FB8B5]">
+                {t.aiEmptyHistory}
+              </p>
             ) : (
               <div className="max-h-80 space-y-2 overflow-y-auto">
-                {sessions.map((s) => {
-                  const selected = s.id === activeId;
+                {storeState.sessions.map((s) => {
+                  const selected = s.id === storeState.activeId;
                   return (
                     <div
                       key={s.id}
                       className={`flex items-center gap-2 rounded-2xl border p-2.5 transition ${
                         selected
-                          ? "border-[#096E5E] bg-[#D4F2EA]/70 dark:bg-[#144239]"
-                          : "border-slate-200/70 dark:border-slate-700/70 hover:bg-slate-50 dark:hover:bg-[#1B2E29]"
+                          ? "aurora-pill-active"
+                          : "border-[#007B68]/15 dark:border-[#00E5B4]/20 hover:bg-[#D0F7EE]/30 dark:hover:bg-[#10242A]/60"
                       }`}
                     >
                       <button
                         onClick={() => {
-                          playClick();
-                          setActiveId(s.id);
-                          setErrorMsg(null);
-                          setLastFailedPrompt(null);
+                          aiChatStore.selectSession(s.id);
                           setShowHistory(false);
                         }}
                         className="flex-1 min-w-0 text-start"
                       >
                         <div className="truncate text-sm font-semibold">{s.title}</div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-slate-500 dark:text-[#8FB8B5]">
                           {new Date(s.updatedAt).toLocaleString()}
                         </div>
                       </button>
                       <button
-                        onClick={() => handleDeleteSession(s.id)}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition"
+                        onClick={() => aiChatStore.deleteSession(s.id)}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-red-600 hover:bg-red-500/15 transition"
                         aria-label={t.aiDeleteChat}
                         title={t.aiDeleteChat}
                       >

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from "firebase/auth";
 import {
   Globe,
@@ -63,6 +63,7 @@ import { QrScannerModal } from "./components/QrScannerModal";
 import { AboutModal, SplashScreen, YouTubeIcon } from "./components/Branding";
 import { WallpaperPickerModal } from "./components/WallpaperPicker";
 import { AiChatView } from "./components/AiChatView";
+import { aiChatStore } from "./services/aiChatStore";
 import { YOUTUBE_CHANNEL_URL } from "./i18n/translations";
 import {
   loadSoundPreferences,
@@ -146,14 +147,34 @@ export default function App() {
   const prevUnreadTotalRef = useRef<number | null>(null);
   const prevIncomingReqCountRef = useRef<number | null>(null);
 
+  const aiState = useSyncExternalStore(
+    aiChatStore.subscribe,
+    aiChatStore.getState,
+    aiChatStore.getState,
+  );
+  const prevAiCompletedRef = useRef<number>(aiState.completedCounter);
+  const currentTabRef = useRef<ActiveTab>(tab);
+  currentTabRef.current = tab;
+
   const t = TRANSLATIONS[lang];
   const isDark = themeMode === "dark" || (themeMode === "system" && systemDark);
+  const aiReplyReadyTextRef = useRef<string>(t.aiReplyReady);
+  aiReplyReadyTextRef.current = t.aiReplyReady;
 
   function notify(msg: string) {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }
+
+  useEffect(() => {
+    if (aiState.completedCounter > prevAiCompletedRef.current) {
+      prevAiCompletedRef.current = aiState.completedCounter;
+      if (currentTabRef.current !== "ai") {
+        notify(aiReplyReadyTextRef.current);
+      }
+    }
+  }, [aiState.completedCounter]);
 
   // Sync language & RTL/LTR direction
   useEffect(() => {
@@ -800,7 +821,7 @@ export default function App() {
 
           {tab === "ai" && (
             <div className="h-full md:hidden flex-1 min-h-0">
-              <AiChatView t={t} lang={lang} />
+              <AiChatView t={t} lang={lang} onNotify={notify} />
             </div>
           )}
 
@@ -865,7 +886,12 @@ export default function App() {
           {[
             { id: "chats" as ActiveTab, label: t.tabChats, icon: MessageCircle, badge: totalUnread },
             { id: "friends" as ActiveTab, label: t.tabFriends, icon: UserIcon, badge: incomingRequests.length },
-            { id: "ai" as ActiveTab, label: t.tabAi, icon: Sparkles, badge: 0 },
+            {
+              id: "ai" as ActiveTab,
+              label: t.tabAi,
+              icon: Sparkles,
+              badge: aiState.thinking && tab !== "ai" ? 1 : 0,
+            },
             { id: "groups" as ActiveTab, label: t.tabGroups, icon: Users, badge: 0 },
             { id: "profile" as ActiveTab, label: t.tabProfile, icon: QrCode, badge: 0 },
           ].map((item) => {
@@ -904,7 +930,7 @@ export default function App() {
         } flex-1 flex-col min-w-0 bg-transparent`}
       >
         {tab === "ai" ? (
-          <AiChatView t={t} lang={lang} />
+          <AiChatView t={t} lang={lang} onNotify={notify} />
         ) : selectedConversation && me ? (
           <ChatPane
             t={t}

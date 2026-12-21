@@ -1,6 +1,8 @@
 package com.example.ai
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.util.Log
 import com.example.i18n.AppLanguage
 import com.google.firebase.Firebase
@@ -44,11 +46,23 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
+data class AiAttachment(
+    val name: String,
+    val mimeType: String,
+    val base64Data: String? = null,
+    val textContent: String? = null,
+) {
+    val isImage: Boolean get() = mimeType.startsWith("image/")
+}
+
 data class AiChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: String, // "user" or "assistant"
     val text: String,
     val timestampMs: Long = System.currentTimeMillis(),
+    val attachmentName: String? = null,
+    val attachmentMimeType: String? = null,
+    val imageBase64: String? = null,
 )
 
 data class AiChatSession(
@@ -67,14 +81,15 @@ interface AiRepository {
         prompt: String,
         history: List<AiChatMessage>,
         language: AppLanguage,
+        attachment: AiAttachment? = null,
         onPartialText: (String) -> Unit = {},
     ): AiChatMessage
 }
 
 /**
  * Live Gemini repository backed by Firebase AI Logic (`Firebase.ai`) and App Check.
- * Uses `gemini-4-hydrogen` (`ThinkingLevel.LOW`) as primary model with automatic failover
- * to `gemini-3.5-flash-lite` (`ThinkingLevel.MINIMAL`) on transient timeouts, 429, or 503 errors.
+ * Supports text, multimodal image analysis, and document/text attachments with automatic failover
+ * from `gemini-4-hydrogen` (`ThinkingLevel.LOW`) to `gemini-3.5-flash-lite` (`ThinkingLevel.MINIMAL`).
  */
 class FirebaseAiRepository : AiRepository {
 
@@ -83,7 +98,8 @@ class FirebaseAiRepository : AiRepository {
             "You are PulseChat AI Assistant, a helpful, concise, and friendly assistant inside " +
                 "the PulseChat messaging app created by Mahdi. Always reply clearly in the " +
                 "same language the user writes in (supporting Arabic, English, Chinese, Spanish, " +
-                "Russian, French, and Turkish fluently)."
+                "Russian, French, and Turkish fluently). You can analyze images, summarize documents, " +
+                "translate, write messages, explain code, and answer questions thoroughly."
         )
     }
 
@@ -139,23 +155,63 @@ class FirebaseAiRepository : AiRepository {
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
     }
 
+    private fun buildUserContent(prompt: String, attachment: AiAttachment?): Content =
+        content("user") {
+            if (attachment != null) {
+                when {
+                    attachment.isImage && !attachment.base64Data.isNullOrBlank() -> {
+                        val bytes = Base64.decode(attachment.base64Data, Base64.NO_WRAP)
+                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bitmap != null) {
+                            image(bitmap)
+                        } else {
+                            inlineData(bytes, attachment.mimeType)
+                        }
+                    }
+                    !attachment.textContent.isNullOrBlank() -> {
+                        text("Attached file: ${attachment.name}\n\n${attachment.textContent.take(24_000)}")
+                    }
+                    !attachment.base64Data.isNullOrBlank() -> {
+                        val bytes = Base64.decode(attachment.base64Data, Base64.NO_WRAP)
+                        inlineData(bytes, attachment.mimeType)
+                    }
+                }
+            }
+            val cleanPrompt = prompt.trim()
+            if (cleanPrompt.isNotEmpty()) {
+                text(cleanPrompt)
+            } else if (attachment != null) {
+                text("Please analyze this attachment and explain what it contains.")
+            }
+        }
+
     override suspend fun sendMessage(
         prompt: String,
         history: List<AiChatMessage>,
         language: AppLanguage,
+        attachment: AiAttachment?,
         onPartialText: (String) -> Unit,
     ): AiChatMessage {
         val chatHistory = history
-            .filter { it.text.isNotBlank() }
+            .filter { it.text.isNotBlank() || !it.imageBase64.isNullOrBlank() }
             .map { msg ->
                 val role = if (msg.role == "user") "user" else "model"
-                content(role) { text(msg.text) }
+                content(role) {
+                    if (!msg.attachmentName.isNullOrBlank() && msg.role == "user") {
+                        text("[Attachment: ${msg.attachmentName}]")
+                    }
+                    if (msg.text.isNotBlank()) {
+                        text(msg.text)
+                    }
+                }
             }
+
+        val userContent = buildUserContent(prompt, attachment)
 
         val replyText = runWithFallback { model ->
             val chat = model.startChat(history = chatHistory)
             val buffer = StringBuilder()
-            chat.sendMessageStream(prompt).collect { chunk ->
+            chat.sendMessageStream(userContent).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     buffer.append(delta)
@@ -177,7 +233,7 @@ class FirebaseAiRepository : AiRepository {
 }
 
 /**
- * Local persistent storage for saved AI chat sessions and message history.
+ * Local persistent storage for saved AI chat sessions and message history (including image thumbnails).
  */
 class AiChatStore(context: Context) {
     private val file = File(context.filesDir, "pulsechat_ai_history.json")
@@ -197,6 +253,9 @@ class AiChatStore(context: Context) {
                         role = m.optString("role", "user"),
                         text = m.optString("text", ""),
                         timestampMs = m.optLong("timestampMs", 0L),
+                        attachmentName = m.optString("attachmentName").takeIf { it.isNotBlank() },
+                        attachmentMimeType = m.optString("attachmentMimeType").takeIf { it.isNotBlank() },
+                        imageBase64 = m.optString("imageBase64").takeIf { it.isNotBlank() },
                     )
                 }
                 AiChatSession(
@@ -226,6 +285,9 @@ class AiChatStore(context: Context) {
                     m.put("role", msg.role)
                     m.put("text", msg.text)
                     m.put("timestampMs", msg.timestampMs)
+                    if (!msg.attachmentName.isNullOrBlank()) m.put("attachmentName", msg.attachmentName)
+                    if (!msg.attachmentMimeType.isNullOrBlank()) m.put("attachmentMimeType", msg.attachmentMimeType)
+                    if (!msg.imageBase64.isNullOrBlank()) m.put("imageBase64", msg.imageBase64)
                     msgsArr.put(m)
                 }
                 obj.put("messages", msgsArr)
