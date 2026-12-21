@@ -47,14 +47,22 @@ fun handleFirestoreError(
         put("providerInfo", JSONArray(providerInfoList))
     }
 
+    val collectionName = path?.substringBefore('/')?.ifBlank { null }
+    val errorCode = (rootError as? FirebaseFirestoreException)?.code?.name ?: "UNKNOWN"
+
     val errorInfoJson = JSONObject().apply {
-        put("error", rootError.message ?: rootError.toString())
+        put("code", errorCode)
+        put("collection", collectionName)
         put("operationType", operationType.value)
         put("path", path)
+        put("error", rootError.message ?: rootError.toString())
         put("authInfo", authInfoJson)
     }
 
     val jsonString = errorInfoJson.toString()
-    Log.e("FirestoreError", "Firestore Error: $jsonString")
+    Log.e(
+        "FirestoreError",
+        "Firestore $errorCode | collection=$collectionName | op=${operationType.value} | path=$path | details=$jsonString"
+    )
     return jsonString
 }

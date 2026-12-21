@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -74,6 +75,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -691,11 +693,15 @@ private fun AuthenticatedPulseChat(
                                 ),
                             ),
                     ) {
+                        val localDensity = LocalDensity.current
+                        val isImeOpenForAi = !useRail && currentTab == MainTab.AI &&
+                            WindowInsets.ime.getBottom(localDensity) > 0
                         Scaffold(
                             containerColor = Color.Transparent,
                             contentWindowInsets = WindowInsets.safeDrawing,
                             snackbarHost = { SnackbarHost(snackbarHostState) },
                             topBar = {
+                                if (!isImeOpenForAi) {
                                 TopAppBar(
                                     title = {
                                         Text(
@@ -704,76 +710,102 @@ private fun AuthenticatedPulseChat(
                                         )
                                     },
                                     actions = {
-                                        IconButton(
-                                            onClick = {
-                                                PulseSoundEngine.playClick()
-                                                showFriendRequestsSheet = true
-                                            },
-                                            modifier = Modifier.testTag("topbar_friend_requests_button"),
-                                        ) {
-                                            if (pendingIncomingCount > 0) {
-                                                BadgedBox(
-                                                    badge = {
-                                                        Badge(
-                                                            containerColor = Color(0xFFDC2626),
-                                                            contentColor = Color.White,
-                                                        ) {
-                                                            Text(if (pendingIncomingCount > 99) "99+" else pendingIncomingCount.toString())
-                                                        }
+                                        if (currentTab == MainTab.AI) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(end = 6.dp),
+                                            ) {
+                                                ThemeToggleButton(
+                                                    isDark = isDark,
+                                                    compactCircle = true,
+                                                    onToggle = {
+                                                        val next = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
+                                                        onSelectThemeMode(next)
+                                                        viewModel.updateThemePreference(next.code)
                                                     },
-                                                ) {
+                                                )
+                                                LanguageSelectorButton(
+                                                    compactCircle = true,
+                                                    onSelectLanguage = { newLang ->
+                                                        onSelectLanguage(newLang)
+                                                        viewModel.updateLanguagePreference(newLang.code)
+                                                    },
+                                                )
+                                            }
+                                        } else {
+                                            IconButton(
+                                                onClick = {
+                                                    PulseSoundEngine.playClick()
+                                                    showFriendRequestsSheet = true
+                                                },
+                                                modifier = Modifier.testTag("topbar_friend_requests_button"),
+                                            ) {
+                                                if (pendingIncomingCount > 0) {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            Badge(
+                                                                containerColor = Color(0xFFDC2626),
+                                                                contentColor = Color.White,
+                                                            ) {
+                                                                Text(if (pendingIncomingCount > 99) "99+" else pendingIncomingCount.toString())
+                                                            }
+                                                        },
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.GroupAdd,
+                                                            contentDescription = strings.friendRequestsQueueTitle,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                } else {
                                                     Icon(
                                                         imageVector = Icons.Filled.GroupAdd,
                                                         contentDescription = strings.friendRequestsQueueTitle,
                                                         tint = MaterialTheme.colorScheme.primary,
                                                     )
                                                 }
-                                            } else {
+                                            }
+                                            IconButton(
+                                                onClick = { openYouTubeChannel(context) },
+                                                modifier = Modifier.testTag("topbar_youtube_button"),
+                                            ) {
+                                                YouTubeGlyph(size = 20.dp)
+                                            }
+                                            IconButton(
+                                                onClick = { showAboutDialog = true },
+                                                modifier = Modifier.testTag("topbar_about_button"),
+                                            ) {
                                                 Icon(
-                                                    imageVector = Icons.Filled.GroupAdd,
-                                                    contentDescription = strings.friendRequestsQueueTitle,
+                                                    imageVector = Icons.Filled.Info,
+                                                    contentDescription = strings.aboutTitle,
                                                     tint = MaterialTheme.colorScheme.primary,
                                                 )
                                             }
-                                        }
-                                        IconButton(
-                                            onClick = { openYouTubeChannel(context) },
-                                            modifier = Modifier.testTag("topbar_youtube_button"),
-                                        ) {
-                                            YouTubeGlyph(size = 20.dp)
-                                        }
-                                        IconButton(
-                                            onClick = { showAboutDialog = true },
-                                            modifier = Modifier.testTag("topbar_about_button"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Info,
-                                                contentDescription = strings.aboutTitle,
-                                                tint = MaterialTheme.colorScheme.primary,
+                                            LanguageSelectorButton(
+                                                onSelectLanguage = { newLang ->
+                                                    onSelectLanguage(newLang)
+                                                    viewModel.updateLanguagePreference(newLang.code)
+                                                },
+                                            )
+                                            ThemeToggleButton(
+                                                isDark = isDark,
+                                                onToggle = {
+                                                    val next = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
+                                                    onSelectThemeMode(next)
+                                                    viewModel.updateThemePreference(next.code)
+                                                },
                                             )
                                         }
-                                        LanguageSelectorButton(
-                                            onSelectLanguage = { newLang ->
-                                                onSelectLanguage(newLang)
-                                                viewModel.updateLanguagePreference(newLang.code)
-                                            },
-                                        )
-                                        ThemeToggleButton(
-                                            isDark = isDark,
-                                            onToggle = {
-                                                val next = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
-                                                onSelectThemeMode(next)
-                                                viewModel.updateThemePreference(next.code)
-                                            },
-                                        )
                                     },
                                     colors = TopAppBarDefaults.topAppBarColors(
                                         containerColor = pulse.glassSurface.copy(alpha = 0.85f),
                                     ),
                                 )
+                                }
                             },
                             bottomBar = {
-                                if (!useRail) {
+                                if (!useRail && !isImeOpenForAi) {
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()

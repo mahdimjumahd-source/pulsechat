@@ -328,89 +328,116 @@ class ChatRepository(
         )
     }
 
-    suspend fun searchUsers(query: String): Result<List<PublicProfile>> = try {
-        awaitAuthenticatedUserId()
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return Result.success(emptyList())
+    suspend fun searchUsers(query: String): Result<List<PublicProfile>> {
+        var currentOp = OperationType.LIST
+        var currentPath = "profiles"
+        return try {
+            awaitAuthenticatedUserId()
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return Result.success(emptyList())
 
-        val upper = trimmed.uppercase()
-        val accountIdMatch = Regex("^PX-\\d{6}$").matchEntire(upper)?.value
-        if (accountIdMatch != null) {
-            val idSnap = db.collection("accountIds").document(accountIdMatch).get().await()
-            if (!idSnap.exists()) return Result.success(emptyList())
-            val entry = idSnap.toObject(AccountIdEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                ?: return Result.success(emptyList())
-            val profileSnap = db.collection("profiles").document(entry.userId).get().await()
-            val profile = profileSnap.toObject(
-                PublicProfile::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            ) ?: PublicProfile(
-                id = entry.userId,
-                userId = entry.userId,
-                accountId = entry.accountId,
-                displayName = entry.displayName,
-                displayNameLower = entry.displayName.lowercase(),
-                photoUrl = entry.photoUrl,
-            )
-            return Result.success(listOf(profile))
+            val upper = trimmed.uppercase()
+            val accountIdMatch = Regex("^PX-\\d{6}$").matchEntire(upper)?.value
+            if (accountIdMatch != null) {
+                currentOp = OperationType.GET
+                currentPath = "accountIds/$accountIdMatch"
+                val idSnap = db.collection("accountIds").document(accountIdMatch).get().await()
+                if (!idSnap.exists()) return Result.success(emptyList())
+                val entry = idSnap.toObject(AccountIdEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: return Result.success(emptyList())
+                if (entry.userId.isBlank()) return Result.success(emptyList())
+                currentPath = "profiles/${entry.userId}"
+                val profileSnap = db.collection("profiles").document(entry.userId).get().await()
+                val profile = profileSnap.toObject(
+                    PublicProfile::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ) ?: PublicProfile(
+                    id = entry.userId,
+                    userId = entry.userId,
+                    accountId = entry.accountId,
+                    displayName = entry.displayName,
+                    displayNameLower = entry.displayName.lowercase(),
+                    photoUrl = entry.photoUrl,
+                )
+                return Result.success(listOf(profile))
+            }
+
+            val lower = trimmed.lowercase()
+            currentOp = OperationType.LIST
+            currentPath = "profiles"
+            val snap = db.collection("profiles")
+                .whereGreaterThanOrEqualTo("displayNameLower", lower)
+                .whereLessThanOrEqualTo("displayNameLower", "$lower\uf8ff")
+                .limit(15)
+                .get()
+                .await()
+            val results = snap.toObjects(PublicProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            Result.success(results)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, currentOp, currentPath)
+            Result.failure(e)
         }
-
-        val lower = trimmed.lowercase()
-        val snap = db.collection("profiles")
-            .whereGreaterThanOrEqualTo("displayNameLower", lower)
-            .whereLessThanOrEqualTo("displayNameLower", "$lower\uf8ff")
-            .limit(15)
-            .get()
-            .await()
-        val results = snap.toObjects(PublicProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        Result.success(results)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.LIST, "profiles")
-        Result.failure(e)
     }
 
-    suspend fun sendFriendRequest(me: UserPrivate, target: PublicProfile): Result<Unit> = try {
-        val uid = awaitAuthenticatedUserId()
-        require(target.userId != uid) { "Cannot add yourself" }
-        val docId = requestDocId(uid, target.userId)
-        val ref = db.collection("friendRequests").document(docId)
-        val existing = ref.get().await()
-        if (existing.exists()) {
-            val status = existing.getString("status")
-            if (status == FriendRequest.STATUS_ACCEPTED || status == FriendRequest.STATUS_PENDING) {
-                return Result.success(Unit)
-            }
-            ref.delete().await()
-        }
+    suspend fun sendFriendRequest(me: UserPrivate, target: PublicProfile): Result<Unit> {
+        var currentOp = OperationType.GET
+        var currentPath = "friendRequests"
+        return try {
+            val uid = awaitAuthenticatedUserId()
+            val targetUid = target.userId.trim()
+            require(targetUid.isNotEmpty() && targetUid != uid) { "Cannot add yourself" }
+            val accountIdRegex = Regex("^PX-\\d{6}$")
+            require(accountIdRegex.matches(me.accountId)) { "Invalid sender account ID: ${me.accountId}" }
+            require(accountIdRegex.matches(target.accountId)) { "Invalid target account ID: ${target.accountId}" }
 
-        val payload = mutableMapOf<String, Any>(
-            "fromUid" to uid,
-            "toUid" to target.userId,
-            "fromAccountId" to me.accountId,
-            "fromName" to me.displayName.take(80),
-            "toAccountId" to target.accountId,
-            "toName" to target.displayName.take(80),
-            "participantUids" to listOf(uid, target.userId).sorted(),
-            "status" to FriendRequest.STATUS_PENDING,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp(),
-        ).apply {
-            if (me.photoUrl.isNotBlank()) put("fromPhotoUrl", me.photoUrl.take(600))
-            if (target.photoUrl.isNotBlank()) put("toPhotoUrl", target.photoUrl.take(600))
+            val docId = requestDocId(uid, targetUid)
+            currentPath = "friendRequests/$docId"
+            val ref = db.collection("friendRequests").document(docId)
+
+            currentOp = OperationType.GET
+            val existing = ref.get().await()
+            if (existing.exists()) {
+                val status = existing.getString("status")
+                if (status == FriendRequest.STATUS_ACCEPTED || status == FriendRequest.STATUS_PENDING) {
+                    return Result.success(Unit)
+                }
+                currentOp = OperationType.DELETE
+                ref.delete().await()
+            }
+
+            val fromName = me.displayName.trim().ifBlank { "PulseChat User" }.take(80)
+            val toName = target.displayName.trim().ifBlank { "PulseChat User" }.take(80)
+            val payload = mutableMapOf<String, Any>(
+                "fromUid" to uid,
+                "toUid" to targetUid,
+                "fromAccountId" to me.accountId,
+                "fromName" to fromName,
+                "toAccountId" to target.accountId,
+                "toName" to toName,
+                "participantUids" to listOf(uid, targetUid).sorted(),
+                "status" to FriendRequest.STATUS_PENDING,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ).apply {
+                if (me.photoUrl.isNotBlank()) put("fromPhotoUrl", me.photoUrl.take(600))
+                if (target.photoUrl.isNotBlank()) put("toPhotoUrl", target.photoUrl.take(600))
+            }
+            currentOp = OperationType.CREATE
+            ref.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, currentOp, currentPath)
+            Result.failure(e)
         }
-        ref.set(payload).await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.CREATE, "friendRequests")
-        Result.failure(e)
     }
 
     suspend fun respondToFriendRequest(requestId: String, accept: Boolean): Result<Unit> = try {
         requireUserId()
+        require(requestId.isNotBlank()) { "Invalid friend request ID" }
         db.collection("friendRequests").document(requestId).update(
             mapOf(
                 "status" to if (accept) FriendRequest.STATUS_ACCEPTED else FriendRequest.STATUS_REJECTED,
@@ -425,38 +452,48 @@ class ChatRepository(
         Result.failure(e)
     }
 
-    suspend fun openOrCreateDirectConversation(me: UserPrivate, other: PublicProfile): Result<String> = try {
-        val uid = requireUserId()
-        val convId = directConversationId(uid, other.userId)
-        val ref = db.collection("conversations").document(convId)
-        val snap = ref.get().await()
-        if (!snap.exists()) {
-            val payload = mapOf(
-                "type" to Conversation.TYPE_DIRECT,
-                "memberUids" to listOf(uid, other.userId).sorted(),
-                "adminUids" to listOf(uid, other.userId).sorted(),
-                "memberNames" to mapOf(uid to me.displayName, other.userId to other.displayName),
-                "memberPhotos" to mapOf(uid to me.photoUrl, other.userId to other.photoUrl),
-                "memberAccountIds" to mapOf(uid to me.accountId, other.userId to other.accountId),
-                "createdBy" to uid,
-                "lastMessageText" to "",
-                "lastMessageType" to ChatMessage.TYPE_TEXT,
-                "lastMessageSenderId" to uid,
-                "lastMessageSenderName" to me.displayName,
-                "lastMessageAt" to FieldValue.serverTimestamp(),
-                "unreadCounts" to mapOf(uid to 0, other.userId to 0),
-                "typingUids" to emptyList<String>(),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-            ref.set(payload).await()
+    suspend fun openOrCreateDirectConversation(me: UserPrivate, other: PublicProfile): Result<String> {
+        var currentOp = OperationType.GET
+        var currentPath = "conversations"
+        return try {
+            val uid = requireUserId()
+            val otherUid = other.userId.trim()
+            require(otherUid.isNotEmpty() && otherUid != uid) { "Invalid conversation peer" }
+            val convId = directConversationId(uid, otherUid)
+            currentPath = "conversations/$convId"
+            val ref = db.collection("conversations").document(convId)
+            val snap = ref.get().await()
+            if (!snap.exists()) {
+                val myName = me.displayName.trim().ifBlank { "PulseChat User" }.take(80)
+                val otherName = other.displayName.trim().ifBlank { "PulseChat User" }.take(80)
+                val payload = mapOf(
+                    "type" to Conversation.TYPE_DIRECT,
+                    "memberUids" to listOf(uid, otherUid).sorted(),
+                    "adminUids" to listOf(uid, otherUid).sorted(),
+                    "memberNames" to mapOf(uid to myName, otherUid to otherName),
+                    "memberPhotos" to mapOf(uid to me.photoUrl, otherUid to other.photoUrl),
+                    "memberAccountIds" to mapOf(uid to me.accountId, otherUid to other.accountId),
+                    "createdBy" to uid,
+                    "lastMessageText" to "",
+                    "lastMessageType" to ChatMessage.TYPE_TEXT,
+                    "lastMessageSenderId" to uid,
+                    "lastMessageSenderName" to myName,
+                    "lastMessageAt" to FieldValue.serverTimestamp(),
+                    "unreadCounts" to mapOf(uid to 0, otherUid to 0),
+                    "typingUids" to emptyList<String>(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                currentOp = OperationType.CREATE
+                ref.set(payload).await()
+            }
+            Result.success(convId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, currentOp, currentPath)
+            Result.failure(e)
         }
-        Result.success(convId)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.WRITE, "conversations")
-        Result.failure(e)
     }
 
     suspend fun createGroupConversation(

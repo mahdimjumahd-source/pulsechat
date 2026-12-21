@@ -311,7 +311,8 @@ export default function App() {
   // Keep peer profiles (online dot, live displayName, avatar) synced
   useEffect(() => {
     if (!fbUser || acceptedFriendUids.length === 0) return;
-    const unsubs = acceptedFriendUids.map((uid) =>
+    const validUids = acceptedFriendUids.filter(Boolean);
+    const unsubs = validUids.map((uid) =>
       subscribePublicProfile(uid, (prof) => {
         if (prof) {
           setPeerProfiles((prev) => ({ ...prev, [uid]: prof }));
@@ -430,8 +431,10 @@ export default function App() {
     try {
       const results = await searchUsers(q);
       setFriendResults(results);
-    } catch {
+    } catch (err) {
       setFriendResults([]);
+      const msg = err instanceof Error ? err.message : String(err);
+      notify(msg);
     } finally {
       setFriendSearching(false);
     }
@@ -551,7 +554,11 @@ export default function App() {
         } glass-panel md:flex h-full min-h-0 w-full md:w-[340px] lg:w-[390px] shrink-0 flex-col border-e`}
       >
         {/* Top Bar */}
-        <header className="flex items-center justify-between gap-2 border-b border-[#007B68]/10 dark:border-[#00E5B4]/15 px-4 py-3">
+        <header
+          className={`${
+            tab === "ai" ? "ai-hide-on-kbd " : ""
+          }flex shrink-0 items-center justify-between gap-2 border-b border-[#007B68]/10 dark:border-[#00E5B4]/15 px-4 py-3`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="aurora-gradient-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white">
               <MessageCircle className="h-5 w-5" />
@@ -566,27 +573,45 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex flex-nowrap items-center gap-2 shrink-0">
+            {tab !== "ai" && (
+              <button
+                onClick={() => {
+                  playClick();
+                  setShowRequestsModal(true);
+                }}
+                className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] transition"
+                aria-label={t.friendRequestsQueueTitle}
+                title={t.friendRequestsQueueTitle}
+              >
+                <UserPlus className="h-4 w-4 text-[#007B68] dark:text-[#00E5B4]" />
+                {incomingRequests.length > 0 && (
+                  <span className="absolute -top-0.5 -end-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white shadow">
+                    {incomingRequests.length > 99 ? "99+" : incomingRequests.length}
+                  </span>
+                )}
+              </button>
+            )}
             <button
-              onClick={() => {
-                playClick();
-                setShowRequestsModal(true);
-              }}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] transition"
-              aria-label={t.friendRequestsQueueTitle}
-              title={t.friendRequestsQueueTitle}
+              onClick={handleToggleTheme}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+                tab === "ai"
+                  ? "glass-card text-[#007B68] dark:text-[#00E5B4] hover:scale-105"
+                  : "hover:bg-slate-100 dark:hover:bg-[#1B2E29]"
+              }`}
+              aria-label={t.themeLabel}
+              title={t.themeLabel}
             >
-              <UserPlus className="h-4 w-4 text-[#007B68] dark:text-[#00E5B4]" />
-              {incomingRequests.length > 0 && (
-                <span className="absolute -top-0.5 -end-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white shadow">
-                  {incomingRequests.length > 99 ? "99+" : incomingRequests.length}
-                </span>
-              )}
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
-            <div className="relative">
+            <div className="relative shrink-0">
               <button
                 onClick={() => setLangMenuOpen((o) => !o)}
-                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] transition"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+                  tab === "ai"
+                    ? "glass-card text-[#007B68] dark:text-[#00E5B4] hover:scale-105"
+                    : "hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A]"
+                }`}
                 aria-label={t.languageLabel}
                 title={t.languageLabel}
               >
@@ -612,32 +637,28 @@ export default function App() {
                 </div>
               )}
             </div>
-            <a
-              href={YOUTUBE_CHANNEL_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-full p-2 text-[#FF0000] hover:bg-red-50 dark:hover:bg-red-950/30 transition"
-              aria-label={t.myYouTubeButton}
-              title={t.myYouTubeButton}
-            >
-              <YouTubeIcon className="h-5 w-5" />
-            </a>
-            <button
-              onClick={() => setShowAbout(true)}
-              className="rounded-full p-2 hover:bg-slate-100 dark:hover:bg-[#1B2E29] transition"
-              aria-label={t.aboutTitle}
-              title={t.aboutTitle}
-            >
-              <Info className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF]" />
-            </button>
-            <button
-              onClick={handleToggleTheme}
-              className="rounded-full p-2 hover:bg-slate-100 dark:hover:bg-[#1B2E29] transition"
-              aria-label={t.themeLabel}
-              title={t.themeLabel}
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
+            {tab !== "ai" && (
+              <>
+                <a
+                  href={YOUTUBE_CHANNEL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#FF0000] hover:bg-red-50 dark:hover:bg-red-950/30 transition"
+                  aria-label={t.myYouTubeButton}
+                  title={t.myYouTubeButton}
+                >
+                  <YouTubeIcon className="h-5 w-5" />
+                </a>
+                <button
+                  onClick={() => setShowAbout(true)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-[#1B2E29] transition"
+                  aria-label={t.aboutTitle}
+                  title={t.aboutTitle}
+                >
+                  <Info className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF]" />
+                </button>
+              </>
+            )}
           </div>
         </header>
 
@@ -802,20 +823,32 @@ export default function App() {
               friends={friends}
               allRequests={friendRequests}
               onSendRequest={async (target) => {
-                await sendFriendRequest(me, target);
-                playSendMessage();
-                notify(t.requestSent);
+                try {
+                  await sendFriendRequest(me, target);
+                  playSendMessage();
+                  notify(t.requestSent);
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : String(err));
+                }
               }}
               onRespondRequest={async (reqId, accept) => {
-                await respondToFriendRequest(reqId, accept);
-                if (accept) playAcceptFriend();
-                else playDeclineFriend();
+                try {
+                  await respondToFriendRequest(reqId, accept);
+                  if (accept) playAcceptFriend();
+                  else playDeclineFriend();
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : String(err));
+                }
               }}
               onAcceptAllRequests={async () => {
-                await Promise.all(
-                  incomingRequests.map((req) => respondToFriendRequest(req.id, true))
-                );
-                playAcceptFriend();
+                try {
+                  await Promise.all(
+                    incomingRequests.map((req) => respondToFriendRequest(req.id, true))
+                  );
+                  playAcceptFriend();
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : String(err));
+                }
               }}
               onStartChat={handleStartChatWithFriend}
             />
@@ -884,7 +917,11 @@ export default function App() {
         </div>
 
         {/* Bottom Navigation Bar — Futuristic Floating Circular Pill Dock */}
-        <nav className="glass-card dock-safe-bottom mx-2.5 mt-1 shrink-0 grid grid-cols-5 gap-1 rounded-full p-1.5">
+        <nav
+          className={`${
+            tab === "ai" ? "ai-hide-on-kbd " : ""
+          }glass-card dock-safe-bottom mx-2.5 mt-1 shrink-0 grid grid-cols-5 gap-1 rounded-full p-1.5`}
+        >
           {[
             { id: "chats" as ActiveTab, label: t.tabChats, icon: MessageCircle, badge: totalUnread },
             { id: "friends" as ActiveTab, label: t.tabFriends, icon: UserIcon, badge: incomingRequests.length },
@@ -1084,15 +1121,23 @@ export default function App() {
               t={t}
               incomingRequests={incomingRequests}
               onRespondRequest={async (reqId, accept) => {
-                await respondToFriendRequest(reqId, accept);
-                if (accept) playAcceptFriend();
-                else playDeclineFriend();
+                try {
+                  await respondToFriendRequest(reqId, accept);
+                  if (accept) playAcceptFriend();
+                  else playDeclineFriend();
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : String(err));
+                }
               }}
               onAcceptAll={async () => {
-                await Promise.all(
-                  incomingRequests.map((req) => respondToFriendRequest(req.id, true))
-                );
-                playAcceptFriend();
+                try {
+                  await Promise.all(
+                    incomingRequests.map((req) => respondToFriendRequest(req.id, true))
+                  );
+                  playAcceptFriend();
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : String(err));
+                }
               }}
             />
           </div>

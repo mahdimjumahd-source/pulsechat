@@ -118,9 +118,11 @@ fun UserAvatar(
 fun LanguageSelectorButton(
     onSelectLanguage: (AppLanguage) -> Unit,
     modifier: Modifier = Modifier,
+    compactCircle: Boolean = false,
 ) {
     val currentLanguage = LocalAppLanguage.current
     val strings = LocalAppStrings.current
+    val pulseColors = LocalPulseColors.current
     var expanded by remember { mutableStateOf(false) }
 
     Box(modifier = modifier) {
@@ -128,11 +130,29 @@ fun LanguageSelectorButton(
             onClick = { expanded = true },
             modifier = Modifier.testTag("language_selector_button"),
         ) {
-            Icon(
-                imageVector = Icons.Filled.Language,
-                contentDescription = strings.languageLabel,
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
+            if (compactCircle) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(pulseColors.glassSurface)
+                        .border(1.dp, pulseColors.glassBorder, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Language,
+                        contentDescription = strings.languageLabel,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Language,
+                    contentDescription = strings.languageLabel,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         DropdownMenu(
             expanded = expanded,
@@ -170,17 +190,37 @@ fun ThemeToggleButton(
     isDark: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    compactCircle: Boolean = false,
 ) {
     val strings = LocalAppStrings.current
+    val pulseColors = LocalPulseColors.current
     IconButton(
         onClick = onToggle,
         modifier = modifier.testTag("theme_toggle_button"),
     ) {
-        Icon(
-            imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-            contentDescription = strings.themeLabel,
-            tint = MaterialTheme.colorScheme.onSurface,
-        )
+        if (compactCircle) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(pulseColors.glassSurface)
+                    .border(1.dp, pulseColors.glassBorder, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                    contentDescription = strings.themeLabel,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        } else {
+            Icon(
+                imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                contentDescription = strings.themeLabel,
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 
