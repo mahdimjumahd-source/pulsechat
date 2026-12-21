@@ -710,90 +710,25 @@ private fun AuthenticatedPulseChat(
                                         )
                                     },
                                     actions = {
-                                        if (currentTab == MainTab.AI) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(end = 6.dp),
-                                            ) {
-                                                ThemeToggleButton(
-                                                    isDark = isDark,
-                                                    compactCircle = true,
-                                                    onToggle = {
-                                                        val next = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
-                                                        onSelectThemeMode(next)
-                                                        viewModel.updateThemePreference(next.code)
-                                                    },
-                                                )
-                                                LanguageSelectorButton(
-                                                    compactCircle = true,
-                                                    onSelectLanguage = { newLang ->
-                                                        onSelectLanguage(newLang)
-                                                        viewModel.updateLanguagePreference(newLang.code)
-                                                    },
-                                                )
-                                            }
-                                        } else {
-                                            IconButton(
-                                                onClick = {
-                                                    PulseSoundEngine.playClick()
-                                                    showFriendRequestsSheet = true
-                                                },
-                                                modifier = Modifier.testTag("topbar_friend_requests_button"),
-                                            ) {
-                                                if (pendingIncomingCount > 0) {
-                                                    BadgedBox(
-                                                        badge = {
-                                                            Badge(
-                                                                containerColor = Color(0xFFDC2626),
-                                                                contentColor = Color.White,
-                                                            ) {
-                                                                Text(if (pendingIncomingCount > 99) "99+" else pendingIncomingCount.toString())
-                                                            }
-                                                        },
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.GroupAdd,
-                                                            contentDescription = strings.friendRequestsQueueTitle,
-                                                            tint = MaterialTheme.colorScheme.primary,
-                                                        )
-                                                    }
-                                                } else {
-                                                    Icon(
-                                                        imageVector = Icons.Filled.GroupAdd,
-                                                        contentDescription = strings.friendRequestsQueueTitle,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                    )
-                                                }
-                                            }
-                                            IconButton(
-                                                onClick = { openYouTubeChannel(context) },
-                                                modifier = Modifier.testTag("topbar_youtube_button"),
-                                            ) {
-                                                YouTubeGlyph(size = 20.dp)
-                                            }
-                                            IconButton(
-                                                onClick = { showAboutDialog = true },
-                                                modifier = Modifier.testTag("topbar_about_button"),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Info,
-                                                    contentDescription = strings.aboutTitle,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                )
-                                            }
-                                            LanguageSelectorButton(
-                                                onSelectLanguage = { newLang ->
-                                                    onSelectLanguage(newLang)
-                                                    viewModel.updateLanguagePreference(newLang.code)
-                                                },
-                                            )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(end = 6.dp),
+                                        ) {
                                             ThemeToggleButton(
                                                 isDark = isDark,
+                                                compactCircle = true,
                                                 onToggle = {
                                                     val next = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
                                                     onSelectThemeMode(next)
                                                     viewModel.updateThemePreference(next.code)
+                                                },
+                                            )
+                                            LanguageSelectorButton(
+                                                compactCircle = true,
+                                                onSelectLanguage = { newLang ->
+                                                    onSelectLanguage(newLang)
+                                                    viewModel.updateLanguagePreference(newLang.code)
                                                 },
                                             )
                                         }

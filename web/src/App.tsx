@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import { onAuthStateChanged, signOut, type User as FirebaseUser } from "firebase/auth";
 import {
   Globe,
-  Info,
   MessageCircle,
   Moon,
   Plus,
@@ -60,7 +59,7 @@ import { FriendRequestsQueueCard, FriendsPanel } from "./components/FriendsPanel
 import { GroupsPanel } from "./components/GroupsPanel";
 import { ProfileView } from "./components/ProfileView";
 import { QrScannerModal } from "./components/QrScannerModal";
-import { AboutModal, SplashScreen, YouTubeIcon } from "./components/Branding";
+import { AboutModal, SplashScreen } from "./components/Branding";
 import { WallpaperPickerModal } from "./components/WallpaperPicker";
 import { AiChatView } from "./components/AiChatView";
 import { aiChatStore } from "./services/aiChatStore";
@@ -574,31 +573,9 @@ export default function App() {
           </div>
 
           <div className="flex flex-nowrap items-center gap-2 shrink-0">
-            {tab !== "ai" && (
-              <button
-                onClick={() => {
-                  playClick();
-                  setShowRequestsModal(true);
-                }}
-                className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] transition"
-                aria-label={t.friendRequestsQueueTitle}
-                title={t.friendRequestsQueueTitle}
-              >
-                <UserPlus className="h-4 w-4 text-[#007B68] dark:text-[#00E5B4]" />
-                {incomingRequests.length > 0 && (
-                  <span className="absolute -top-0.5 -end-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white shadow">
-                    {incomingRequests.length > 99 ? "99+" : incomingRequests.length}
-                  </span>
-                )}
-              </button>
-            )}
             <button
               onClick={handleToggleTheme}
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
-                tab === "ai"
-                  ? "glass-card text-[#007B68] dark:text-[#00E5B4] hover:scale-105"
-                  : "hover:bg-slate-100 dark:hover:bg-[#1B2E29]"
-              }`}
+              className="glass-card flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#007B68] dark:text-[#00E5B4] hover:scale-105 transition"
               aria-label={t.themeLabel}
               title={t.themeLabel}
             >
@@ -607,15 +584,11 @@ export default function App() {
             <div className="relative shrink-0">
               <button
                 onClick={() => setLangMenuOpen((o) => !o)}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
-                  tab === "ai"
-                    ? "glass-card text-[#007B68] dark:text-[#00E5B4] hover:scale-105"
-                    : "hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A]"
-                }`}
+                className="glass-card flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#096E5E] dark:text-[#43CFAF] hover:scale-105 transition"
                 aria-label={t.languageLabel}
                 title={t.languageLabel}
               >
-                <Globe className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF]" />
+                <Globe className="h-4 w-4" />
               </button>
               {langMenuOpen && (
                 <div className="absolute end-0 mt-1 w-44 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12201C] shadow-xl py-1 z-40">
@@ -637,28 +610,6 @@ export default function App() {
                 </div>
               )}
             </div>
-            {tab !== "ai" && (
-              <>
-                <a
-                  href={YOUTUBE_CHANNEL_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#FF0000] hover:bg-red-50 dark:hover:bg-red-950/30 transition"
-                  aria-label={t.myYouTubeButton}
-                  title={t.myYouTubeButton}
-                >
-                  <YouTubeIcon className="h-5 w-5" />
-                </a>
-                <button
-                  onClick={() => setShowAbout(true)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-[#1B2E29] transition"
-                  aria-label={t.aboutTitle}
-                  title={t.aboutTitle}
-                >
-                  <Info className="h-4 w-4 text-[#096E5E] dark:text-[#43CFAF]" />
-                </button>
-              </>
-            )}
           </div>
         </header>
 
