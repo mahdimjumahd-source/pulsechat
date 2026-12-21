@@ -216,6 +216,9 @@ data class AppStrings(
     val ringModern: String,
     val previewSound: String,
     val stopPreview: String,
+    val friendRequestsQueueTitle: String,
+    val noIncomingRequests: String,
+    val acceptAll: String,
 )
 
 const val YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@mhdy_m7006"

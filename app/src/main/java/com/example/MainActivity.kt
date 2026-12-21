@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.People
@@ -44,8 +46,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -66,6 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -117,6 +123,8 @@ import com.example.audio.RingtoneOption
 import com.example.ai.configureAppCheck
 import com.example.notifications.PulseNotificationHelper
 import com.example.ui.screens.AiChatScreen
+import com.example.ui.screens.FriendRequestsQueueCard
+import com.example.ui.theme.LocalPulseColors
 import com.example.ui.theme.PulseChatTheme
 import com.example.util.performSignOut
 import com.google.firebase.Firebase
@@ -395,9 +403,10 @@ private fun AuthenticatedPulseChat(
     val friends = remember(requests) { viewModel.acceptedFriendsFrom(requests) }
     val calls = (callsState as? UiState.Success)?.data.orEmpty()
 
-    val pendingIncomingCount = remember(requests, currentUserId) {
-        requests.count { it.status == FriendRequest.STATUS_PENDING && it.toUid == currentUserId }
+    val incomingPendingRequests = remember(requests, currentUserId) {
+        requests.filter { it.status == FriendRequest.STATUS_PENDING && it.toUid == currentUserId }
     }
+    val pendingIncomingCount = incomingPendingRequests.size
     val totalUnreadChats = remember(allConversations, currentUserId) {
         allConversations.sumOf { (it.unreadCounts[currentUserId] ?: 0L).toInt() }
     }
@@ -431,7 +440,9 @@ private fun AuthenticatedPulseChat(
     var showQrScanner by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showWallpaperDialog by remember { mutableStateOf(false) }
+    var showFriendRequestsSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val pulse = LocalPulseColors.current
 
     // Navigate directly to the conversation/tab when user taps a notification
     LaunchedEffect(pendingConversationId, pendingTargetTab) {
@@ -639,161 +650,212 @@ private fun AuthenticatedPulseChat(
                         MainTab.PROFILE -> strings.profileTitle
                     }
 
-                    Scaffold(
-                        contentWindowInsets = WindowInsets.safeDrawing,
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
-                        topBar = {
-                            TopAppBar(
-                                title = {
-                                    Text(
-                                        text = screenTitle,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    )
-                                },
-                                actions = {
-                                    IconButton(
-                                        onClick = { openYouTubeChannel(context) },
-                                        modifier = Modifier.testTag("topbar_youtube_button"),
-                                    ) {
-                                        YouTubeGlyph(size = 20.dp)
-                                    }
-                                    IconButton(
-                                        onClick = { showAboutDialog = true },
-                                        modifier = Modifier.testTag("topbar_about_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Info,
-                                            contentDescription = strings.aboutTitle,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                    LanguageSelectorButton(
-                                        onSelectLanguage = { newLang ->
-                                            onSelectLanguage(newLang)
-                                            viewModel.updateLanguagePreference(newLang.code)
-                                        },
-                                    )
-                                    ThemeToggleButton(
-                                        isDark = isDark,
-                                        onToggle = {
-                                            val next = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
-                                            onSelectThemeMode(next)
-                                            viewModel.updateThemePreference(next.code)
-                                        },
-                                    )
-                                },
-                                colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MaterialTheme.colorScheme.surface,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(pulse.auroraGlowA, Color.Transparent),
+                                    center = Offset(120f, 180f),
+                                    radius = 900f,
                                 ),
                             )
-                        },
-                        bottomBar = {
-                            if (!useRail) {
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    shape = RoundedCornerShape(24.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    tonalElevation = 3.dp,
-                                    shadowElevation = 4.dp,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(pulse.auroraGlowB, Color.Transparent),
+                                    center = Offset(980f, 520f),
+                                    radius = 850f,
+                                ),
+                            ),
+                    ) {
+                        Scaffold(
+                            containerColor = Color.Transparent,
+                            contentWindowInsets = WindowInsets.safeDrawing,
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
+                            topBar = {
+                                TopAppBar(
+                                    title = {
+                                        Text(
+                                            text = screenTitle,
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                    },
+                                    actions = {
+                                        IconButton(
+                                            onClick = {
+                                                PulseSoundEngine.playClick()
+                                                showFriendRequestsSheet = true
+                                            },
+                                            modifier = Modifier.testTag("topbar_friend_requests_button"),
+                                        ) {
+                                            if (pendingIncomingCount > 0) {
+                                                BadgedBox(
+                                                    badge = {
+                                                        Badge(
+                                                            containerColor = Color(0xFFDC2626),
+                                                            contentColor = Color.White,
+                                                        ) {
+                                                            Text(if (pendingIncomingCount > 99) "99+" else pendingIncomingCount.toString())
+                                                        }
+                                                    },
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.GroupAdd,
+                                                        contentDescription = strings.friendRequestsQueueTitle,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Filled.GroupAdd,
+                                                    contentDescription = strings.friendRequestsQueueTitle,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { openYouTubeChannel(context) },
+                                            modifier = Modifier.testTag("topbar_youtube_button"),
+                                        ) {
+                                            YouTubeGlyph(size = 20.dp)
+                                        }
+                                        IconButton(
+                                            onClick = { showAboutDialog = true },
+                                            modifier = Modifier.testTag("topbar_about_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Info,
+                                                contentDescription = strings.aboutTitle,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                        LanguageSelectorButton(
+                                            onSelectLanguage = { newLang ->
+                                                onSelectLanguage(newLang)
+                                                viewModel.updateLanguagePreference(newLang.code)
+                                            },
+                                        )
+                                        ThemeToggleButton(
+                                            isDark = isDark,
+                                            onToggle = {
+                                                val next = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
+                                                onSelectThemeMode(next)
+                                                viewModel.updateThemePreference(next.code)
+                                            },
+                                        )
+                                    },
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = pulse.glassSurface.copy(alpha = 0.85f),
                                     ),
-                                ) {
-                                    Row(
+                                )
+                            },
+                            bottomBar = {
+                                if (!useRail) {
+                                    Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        shape = CircleShape,
+                                        color = pulse.glassSurface,
+                                        tonalElevation = 3.dp,
+                                        shadowElevation = 10.dp,
+                                        border = BorderStroke(1.dp, pulse.glassBorder),
                                     ) {
-                                        MainTab.entries.forEach { tab ->
-                                            val selected = currentTab == tab
-                                            val label = when (tab) {
-                                                MainTab.CHATS -> strings.tabChats
-                                                MainTab.FRIENDS -> strings.tabFriends
-                                                MainTab.GROUPS -> strings.tabGroups
-                                                MainTab.AI -> strings.tabAi
-                                                MainTab.PROFILE -> strings.tabProfile
-                                            }
-                                            val badgeCount = when (tab) {
-                                                MainTab.CHATS -> totalUnreadChats
-                                                MainTab.FRIENDS -> pendingIncomingCount
-                                                else -> 0
-                                            }
-                                            Surface(
-                                                shape = RoundedCornerShape(16.dp),
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.primaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                                },
-                                                border = if (selected) {
-                                                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                                                } else {
-                                                    null
-                                                },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 56.dp)
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .clickable {
-                                                        PulseSoundEngine.playClick()
-                                                        currentTab = tab
-                                                    }
-                                                    .testTag(tab.testTag),
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.Center,
-                                                ) {
-                                                    val contentColor = if (selected) {
-                                                        MaterialTheme.colorScheme.primary
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            MainTab.entries.forEach { tab ->
+                                                val selected = currentTab == tab
+                                                val label = when (tab) {
+                                                    MainTab.CHATS -> strings.tabChats
+                                                    MainTab.FRIENDS -> strings.tabFriends
+                                                    MainTab.GROUPS -> strings.tabGroups
+                                                    MainTab.AI -> strings.tabAi
+                                                    MainTab.PROFILE -> strings.tabProfile
+                                                }
+                                                val badgeCount = when (tab) {
+                                                    MainTab.CHATS -> totalUnreadChats
+                                                    MainTab.FRIENDS -> pendingIncomingCount
+                                                    else -> 0
+                                                }
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
                                                     } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    }
-                                                    CompositionLocalProvider(
-                                                        androidx.compose.material3.LocalContentColor provides contentColor
+                                                        Color.Transparent
+                                                    },
+                                                    border = if (selected) {
+                                                        BorderStroke(
+                                                            1.dp,
+                                                            Brush.linearGradient(listOf(pulse.auroraStart, pulse.auroraEnd)),
+                                                        )
+                                                    } else {
+                                                        null
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 56.dp)
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            PulseSoundEngine.playClick()
+                                                            currentTab = tab
+                                                        }
+                                                        .testTag(tab.testTag),
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.Center,
                                                     ) {
-                                                        TabIconWithBadge(
-                                                            tab = tab,
-                                                            selected = selected,
-                                                            badgeCount = badgeCount,
+                                                        val contentColor = if (selected) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        }
+                                                        CompositionLocalProvider(
+                                                            androidx.compose.material3.LocalContentColor provides contentColor,
+                                                        ) {
+                                                            TabIconWithBadge(
+                                                                tab = tab,
+                                                                selected = selected,
+                                                                badgeCount = badgeCount,
+                                                            )
+                                                        }
+                                                        Spacer(modifier = Modifier.height(3.dp))
+                                                        Text(
+                                                            text = label,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                            ),
+                                                            color = contentColor,
                                                         )
                                                     }
-                                                    Spacer(modifier = Modifier.height(3.dp))
-                                                    Text(
-                                                        text = label,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                        ),
-                                                        color = contentColor,
-                                                    )
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        },
-                    ) { innerPadding ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background)
-                                .padding(innerPadding),
-                        ) {
-                            if (useRail) {
-                                NavigationRail(
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                ) {
+                            },
+                        ) { innerPadding ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                            ) {
+                                if (useRail) {
+                                    NavigationRail(
+                                        containerColor = pulse.glassSurface,
+                                    ) {
                                     MainTab.entries.forEach { tab ->
                                         val selected = currentTab == tab
                                         val label = when (tab) {
@@ -859,6 +921,11 @@ private fun AuthenticatedPulseChat(
                                                 onOpenQrScanner = {
                                                     PulseSoundEngine.playClick()
                                                     showQrScanner = true
+                                                },
+                                                pendingRequestsCount = pendingIncomingCount,
+                                                onOpenFriendRequests = {
+                                                    PulseSoundEngine.playClick()
+                                                    showFriendRequestsSheet = true
                                                 },
                                             )
                                             MainTab.FRIENDS -> FriendsScreen(
@@ -947,6 +1014,7 @@ private fun AuthenticatedPulseChat(
                 }
             }
         }
+    }
 
         // Global incoming call banner overlay
         AnimatedVisibility(
@@ -979,6 +1047,39 @@ private fun AuthenticatedPulseChat(
                 },
                 onDismiss = { showWallpaperDialog = false },
             )
+        }
+
+        if (showFriendRequestsSheet) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showFriendRequestsSheet = false },
+                sheetState = sheetState,
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(bottom = 20.dp),
+                ) {
+                    FriendRequestsQueueCard(
+                        incomingRequests = incomingPendingRequests,
+                        onRespondRequest = { reqId, accept ->
+                            if (accept) PulseSoundEngine.playAcceptFriend()
+                            else PulseSoundEngine.playDeclineFriend()
+                            viewModel.respondToRequest(reqId, accept)
+                        },
+                        onAcceptAll = {
+                            if (incomingPendingRequests.isNotEmpty()) {
+                                PulseSoundEngine.playAcceptFriend()
+                                incomingPendingRequests.forEach { req ->
+                                    viewModel.respondToRequest(req.id, true)
+                                }
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }

@@ -180,6 +180,9 @@ export interface Strings {
   ringModern: string;
   previewSound: string;
   stopPreview: string;
+  friendRequestsQueueTitle: string;
+  noIncomingRequests: string;
+  acceptAll: string;
 }
 
 export const YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@mhdy_m7006";
@@ -347,6 +350,9 @@ const ar: Strings = {
   ringModern: "عصري",
   previewSound: "تجربة",
   stopPreview: "إيقاف",
+  friendRequestsQueueTitle: "قائمة قبول الصداقات",
+  noIncomingRequests: "لا توجد طلبات صداقة واردة حالياً",
+  acceptAll: "قبول الكل",
 };
 
 const en: Strings = {
@@ -512,6 +518,9 @@ const en: Strings = {
   ringModern: "Modern",
   previewSound: "Preview",
   stopPreview: "Stop",
+  friendRequestsQueueTitle: "Friend Requests Queue",
+  noIncomingRequests: "No pending friend requests right now",
+  acceptAll: "Accept All",
 };
 
 const zh: Strings = {
@@ -666,6 +675,9 @@ const zh: Strings = {
   ringModern: "现代",
   previewSound: "试听",
   stopPreview: "停止",
+  friendRequestsQueueTitle: "待处理好友请求",
+  noIncomingRequests: "当前没有待处理的好友请求",
+  acceptAll: "全部接受",
 };
 
 const es: Strings = {
@@ -771,6 +783,9 @@ const es: Strings = {
   ringModern: "Moderno",
   previewSound: "Probar",
   stopPreview: "Detener",
+  friendRequestsQueueTitle: "Cola de solicitudes",
+  noIncomingRequests: "No hay solicitudes de amistad pendientes",
+  acceptAll: "Aceptar todo",
 };
 
 const ru: Strings = {
@@ -876,6 +891,9 @@ const ru: Strings = {
   ringModern: "Модерн",
   previewSound: "Слушать",
   stopPreview: "Стоп",
+  friendRequestsQueueTitle: "Заявки в друзья",
+  noIncomingRequests: "Сейчас нет входящих заявок",
+  acceptAll: "Принять все",
 };
 
 const fr: Strings = {
@@ -981,6 +999,9 @@ const fr: Strings = {
   ringModern: "Moderne",
   previewSound: "Tester",
   stopPreview: "Arrêter",
+  friendRequestsQueueTitle: "Demandes d'amis",
+  noIncomingRequests: "Aucune demande d'ami en attente",
+  acceptAll: "Tout accepter",
 };
 
 const tr: Strings = {
@@ -1086,6 +1107,9 @@ const tr: Strings = {
   ringModern: "Modern",
   previewSound: "Dinle",
   stopPreview: "Durdur",
+  friendRequestsQueueTitle: "Arkadaşlık İstekleri",
+  noIncomingRequests: "Bekleyen arkadaşlık isteği yok",
+  acceptAll: "Tümünü Kabul Et",
 };
 
 export const TRANSLATIONS: Record<AppLanguageCode, Strings> = {

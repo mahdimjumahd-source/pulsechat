@@ -191,4 +191,7 @@ val StringsTr = AppStrings(
     ringModern = "Modern Pulse",
     previewSound = "Dinle",
     stopPreview = "Durdur",
+    friendRequestsQueueTitle = "Arkadaşlık İstekleri",
+    noIncomingRequests = "Bekleyen arkadaşlık isteği yok",
+    acceptAll = "Tümünü Kabul Et",
 )

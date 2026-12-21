@@ -11,6 +11,7 @@ import {
   Sparkles,
   Sun,
   User as UserIcon,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -55,7 +56,7 @@ import {
   getConversationPhoto,
   getConversationTitle,
 } from "./components/ChatPane";
-import { FriendsPanel } from "./components/FriendsPanel";
+import { FriendRequestsQueueCard, FriendsPanel } from "./components/FriendsPanel";
 import { GroupsPanel } from "./components/GroupsPanel";
 import { ProfileView } from "./components/ProfileView";
 import { QrScannerModal } from "./components/QrScannerModal";
@@ -131,6 +132,7 @@ export default function App() {
   const [friendSearching, setFriendSearching] = useState(false);
   const [friendResults, setFriendResults] = useState<PublicProfile[] | null>(null);
   const [showScanner, setShowScanner] = useState(false);
+  const [showRequestsModal, setShowRequestsModal] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [showWallpaper, setShowWallpaper] = useState(false);
   const [wallpaper, setWallpaper] = useState<string>(loadStoredWallpaper);
@@ -518,23 +520,23 @@ export default function App() {
   const showSidebarOnMobile = !selectedConversation || tab === "ai";
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F5F8F7] text-[#12211D] dark:bg-[#0B1412] dark:text-[#E5F0EC]">
+    <div className="aurora-bg flex h-screen w-screen overflow-hidden text-[#082022] dark:text-[#E6F7F4]">
       {/* Sidebar */}
       <aside
         className={`${
           showSidebarOnMobile ? "flex" : "hidden"
-        } md:flex w-full md:w-[340px] lg:w-[390px] shrink-0 flex-col border-e border-slate-200 dark:border-slate-800 bg-white dark:bg-[#12201C]`}
+        } glass-panel md:flex w-full md:w-[340px] lg:w-[390px] shrink-0 flex-col border-e`}
       >
         {/* Top Bar */}
-        <header className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 px-4 py-3">
+        <header className="flex items-center justify-between gap-2 border-b border-[#007B68]/10 dark:border-[#00E5B4]/15 px-4 py-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#096E5E] to-[#05352C] text-white">
+            <div className="aurora-gradient-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white">
               <MessageCircle className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="truncate font-bold leading-tight">{t.appName}</div>
               {me?.accountId && (
-                <div className="text-[11px] font-medium text-[#096E5E] dark:text-[#43CFAF]">
+                <div className="text-[11px] font-semibold text-[#007B68] dark:text-[#00E5B4]">
                   {me.accountId}
                 </div>
               )}
@@ -542,10 +544,26 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1">
+            <button
+              onClick={() => {
+                playClick();
+                setShowRequestsModal(true);
+              }}
+              className="relative flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] transition"
+              aria-label={t.friendRequestsQueueTitle}
+              title={t.friendRequestsQueueTitle}
+            >
+              <UserPlus className="h-4 w-4 text-[#007B68] dark:text-[#00E5B4]" />
+              {incomingRequests.length > 0 && (
+                <span className="absolute -top-0.5 -end-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white shadow">
+                  {incomingRequests.length > 99 ? "99+" : incomingRequests.length}
+                </span>
+              )}
+            </button>
             <div className="relative">
               <button
                 onClick={() => setLangMenuOpen((o) => !o)}
-                className="flex items-center gap-1 rounded-full p-2 hover:bg-slate-100 dark:hover:bg-[#1B2E29] transition"
+                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] transition"
                 aria-label={t.languageLabel}
                 title={t.languageLabel}
               >
@@ -616,13 +634,33 @@ export default function App() {
                 </div>
                 <button
                   onClick={() => setShowNewChatModal(true)}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#096E5E] hover:bg-[#075347] text-white shadow-sm transition"
+                  className="aurora-gradient-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition hover:scale-105 active:scale-95"
                   aria-label={t.newChat}
                   title={t.newChat}
                 >
                   <Plus className="h-5 w-5" />
                 </button>
               </div>
+
+              {incomingRequests.length > 0 && (
+                <button
+                  onClick={() => {
+                    playClick();
+                    setShowRequestsModal(true);
+                  }}
+                  className="glass-card flex w-full items-center gap-2.5 rounded-full px-3.5 py-2.5 text-start ring-1 ring-[#00997E]/40 dark:ring-[#00E5B4]/45 transition hover:scale-[1.01]"
+                >
+                  <span className="aurora-gradient-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white">
+                    <UserPlus className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-xs font-bold">
+                    {t.friendRequestsQueueTitle}
+                  </span>
+                  <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white">
+                    {incomingRequests.length}
+                  </span>
+                </button>
+              )}
 
               {filteredConversations.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-14 px-5 text-center space-y-3">
@@ -750,6 +788,12 @@ export default function App() {
                 if (accept) playAcceptFriend();
                 else playDeclineFriend();
               }}
+              onAcceptAllRequests={async () => {
+                await Promise.all(
+                  incomingRequests.map((req) => respondToFriendRequest(req.id, true))
+                );
+                playAcceptFriend();
+              }}
               onStartChat={handleStartChatWithFriend}
             />
           )}
@@ -816,8 +860,8 @@ export default function App() {
           )}
         </div>
 
-        {/* Bottom Navigation Bar — Rounded-Rectangle Pill Tabs */}
-        <nav className="mx-2 mb-2.5 mt-1 grid grid-cols-5 gap-1 rounded-3xl border border-slate-200/80 dark:border-slate-700/70 bg-white dark:bg-[#12201C] p-1.5 shadow-sm">
+        {/* Bottom Navigation Bar — Futuristic Floating Circular Pill Dock */}
+        <nav className="glass-card mx-2.5 mb-3 mt-1 grid grid-cols-5 gap-1 rounded-full p-1.5">
           {[
             { id: "chats" as ActiveTab, label: t.tabChats, icon: MessageCircle, badge: totalUnread },
             { id: "friends" as ActiveTab, label: t.tabFriends, icon: UserIcon, badge: incomingRequests.length },
@@ -834,16 +878,16 @@ export default function App() {
                   playClick();
                   setTab(item.id);
                 }}
-                className={`relative flex flex-col items-center gap-0.5 rounded-2xl py-2 px-0.5 text-[10px] font-medium transition ${
+                className={`relative flex flex-col items-center gap-0.5 rounded-full py-2 px-1 text-[10px] font-medium transition ${
                   active
-                    ? "bg-[#D4F2EA] text-[#096E5E] border border-[#096E5E]/30 font-bold dark:bg-[#144239] dark:text-[#43CFAF] dark:border-[#43CFAF]/30"
-                    : "bg-[#F5F8F7] text-slate-600 border border-transparent hover:bg-slate-200/70 dark:bg-[#1B2E29]/60 dark:text-slate-300 dark:hover:bg-[#1B2E29]"
+                    ? "aurora-pill-active text-[#007B68] dark:text-[#00E5B4] font-bold"
+                    : "text-slate-600 dark:text-[#8FB8B5] hover:bg-[#D0F7EE]/40 dark:hover:bg-[#10242A]/70"
                 }`}
               >
                 <Icon className="h-5 w-5" />
                 <span className="truncate max-w-full">{item.label}</span>
                 {item.badge > 0 && (
-                  <span className="absolute top-1 end-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white">
+                  <span className="absolute top-0.5 end-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white shadow">
                     {item.badge}
                   </span>
                 )}
@@ -857,7 +901,7 @@ export default function App() {
       <main
         className={`${
           selectedConversation && tab !== "ai" ? "flex" : "hidden md:flex"
-        } flex-1 flex-col min-w-0 bg-[#F5F8F7] dark:bg-[#0B1412]`}
+        } flex-1 flex-col min-w-0 bg-transparent`}
       >
         {tab === "ai" ? (
           <AiChatView t={t} lang={lang} />
@@ -987,6 +1031,44 @@ export default function App() {
             setActiveCallId(null);
           }}
         />
+      )}
+
+      {/* Friend Requests Acceptance Modal */}
+      {showRequestsModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+          onClick={() => setShowRequestsModal(false)}
+        >
+          <div
+            className="w-full max-w-md space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-end">
+              <button
+                onClick={() => setShowRequestsModal(false)}
+                className="glass-card flex h-10 w-10 items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:scale-105 transition"
+                aria-label={t.close}
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <FriendRequestsQueueCard
+              t={t}
+              incomingRequests={incomingRequests}
+              onRespondRequest={async (reqId, accept) => {
+                await respondToFriendRequest(reqId, accept);
+                if (accept) playAcceptFriend();
+                else playDeclineFriend();
+              }}
+              onAcceptAll={async () => {
+                await Promise.all(
+                  incomingRequests.map((req) => respondToFriendRequest(req.id, true))
+                );
+                playAcceptFriend();
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {/* About & Developer Modal */}

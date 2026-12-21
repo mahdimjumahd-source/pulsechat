@@ -9,9 +9,102 @@
   html[dir="ltr"] body {
     font-family: "Plus Jakarta Sans", "Cairo", system-ui, sans-serif;
   }
+  body {
+    @apply antialiased bg-[#ECF6F5] text-[#082022] dark:bg-[#050B0D] dark:text-[#E6F7F4];
+  }
+}
+
+/* Futuristic Aurora Glass Aesthetic */
+.aurora-bg {
+  background-color: #ecf6f5;
+  background-image:
+    radial-gradient(at 10% 8%, rgba(0, 229, 180, 0.22) 0px, transparent 48%),
+    radial-gradient(at 88% 12%, rgba(34, 211, 238, 0.18) 0px, transparent 46%),
+    radial-gradient(at 52% 96%, rgba(16, 185, 129, 0.14) 0px, transparent 52%);
+}
+
+.dark .aurora-bg {
+  background-color: #050b0d;
+  background-image:
+    radial-gradient(at 12% 10%, rgba(0, 229, 180, 0.18) 0px, transparent 48%),
+    radial-gradient(at 88% 15%, rgba(34, 211, 238, 0.14) 0px, transparent 45%),
+    radial-gradient(at 50% 95%, rgba(6, 95, 70, 0.22) 0px, transparent 55%);
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(0, 123, 104, 0.14);
+}
+
+.dark .glass-panel {
+  background: rgba(10, 23, 27, 0.76);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(0, 229, 180, 0.16);
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(0, 123, 104, 0.14);
+  box-shadow: 0 8px 28px -12px rgba(0, 123, 104, 0.16);
+}
+
+.dark .glass-card {
+  background: rgba(12, 29, 34, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(0, 229, 180, 0.18);
+  box-shadow: 0 10px 30px -12px rgba(0, 229, 180, 0.16);
+}
+
+.aurora-gradient-btn {
+  background-image: linear-gradient(135deg, #00997e 0%, #0891b2 100%);
+  box-shadow: 0 6px 20px -6px rgba(0, 180, 150, 0.55);
+}
+
+.dark .aurora-gradient-btn {
+  background-image: linear-gradient(135deg, #00e5b4 0%, #22d3ee 100%);
+  color: #032125;
+  box-shadow: 0 6px 22px -6px rgba(0, 229, 180, 0.55);
+}
+
+.aurora-pill-active {
+  background-image: linear-gradient(
+    135deg,
+    rgba(0, 153, 126, 0.18) 0%,
+    rgba(8, 145, 178, 0.16) 100%
+  );
+  border: 1px solid rgba(0, 153, 126, 0.42);
+  box-shadow: 0 4px 16px -6px rgba(0, 153, 126, 0.35);
+}
+
+.dark .aurora-pill-active {
+  background-image: linear-gradient(
+    135deg,
+    rgba(0, 229, 180, 0.22) 0%,
+    rgba(34, 211, 238, 0.18) 100%
+  );
+  border: 1px solid rgba(0, 229, 180, 0.45);
+  box-shadow: 0 4px 18px -6px rgba(0, 229, 180, 0.42);
+}
+
+.aurora-danger-circle {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.34);
+  color: #dc2626;
+}
+
+.dark .aurora-danger-circle {
+  background: rgba(248, 113, 113, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.38);
+  color: #fca5a5;
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(9, 110, 94, 0.25) transparent;
+  scrollbar-color: rgba(0, 180, 150, 0.32) transparent;
 }

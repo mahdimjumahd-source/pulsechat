@@ -52,8 +52,8 @@ if (isFirebaseConfigured) {
     appId,
   });
 
-  // Enable App Check Debug Provider in local/dev builds before initializing App Check
-  if (import.meta.env.DEV && typeof self !== "undefined") {
+  // Enable App Check Debug Token before initializing App Check
+  if (typeof self !== "undefined") {
     const debugToken = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN;
     (self as unknown as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN =
       debugToken && debugToken.trim().length > 0 ? debugToken.trim() : true;

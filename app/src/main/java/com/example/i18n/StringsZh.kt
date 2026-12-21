@@ -191,4 +191,7 @@ val StringsZh = AppStrings(
     ringModern = "Modern Pulse",
     previewSound = "试听",
     stopPreview = "停止",
+    friendRequestsQueueTitle = "待处理好友请求",
+    noIncomingRequests = "当前没有待处理的好友请求",
+    acceptAll = "全部接受",
 )

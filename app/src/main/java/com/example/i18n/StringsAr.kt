@@ -191,4 +191,7 @@ val StringsAr = AppStrings(
     ringModern = "Modern Pulse",
     previewSound = "تشغيل",
     stopPreview = "إيقاف",
+    friendRequestsQueueTitle = "قائمة قبول الصداقات",
+    noIncomingRequests = "لا توجد طلبات صداقة واردة حالياً",
+    acceptAll = "قبول الكل",
 )

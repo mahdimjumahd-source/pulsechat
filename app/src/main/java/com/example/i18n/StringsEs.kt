@@ -191,4 +191,7 @@ val StringsEs = AppStrings(
     ringModern = "Modern Pulse",
     previewSound = "Probar",
     stopPreview = "Detener",
+    friendRequestsQueueTitle = "Cola de solicitudes",
+    noIncomingRequests = "No hay solicitudes de amistad pendientes",
+    acceptAll = "Aceptar todo",
 )

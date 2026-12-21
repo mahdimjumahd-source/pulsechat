@@ -191,4 +191,7 @@ val StringsRu = AppStrings(
     ringModern = "Modern Pulse",
     previewSound = "Тест",
     stopPreview = "Стоп",
+    friendRequestsQueueTitle = "Заявки в друзья",
+    noIncomingRequests = "Сейчас нет входящих заявок",
+    acceptAll = "Принять все",
 )
