@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -704,33 +705,53 @@ private fun AuthenticatedPulseChat(
                                 if (!isImeOpenForAi) {
                                 TopAppBar(
                                     title = {
-                                        Text(
-                                            text = screenTitle,
-                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                        )
+                                        if (currentTab == MainTab.CHATS) {
+                                            Text(
+                                                text = userPrivate?.accountId.orEmpty(),
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = screenTitle,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                maxLines = 1,
+                                            )
+                                        }
                                     },
                                     actions = {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(end = 6.dp),
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = pulse.glassSurface,
+                                            border = BorderStroke(1.dp, pulse.glassBorder),
+                                            modifier = Modifier.padding(end = 10.dp),
                                         ) {
-                                            ThemeToggleButton(
-                                                isDark = isDark,
-                                                compactCircle = true,
-                                                onToggle = {
-                                                    val next = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
-                                                    onSelectThemeMode(next)
-                                                    viewModel.updateThemePreference(next.code)
-                                                },
-                                            )
-                                            LanguageSelectorButton(
-                                                compactCircle = true,
-                                                onSelectLanguage = { newLang ->
-                                                    onSelectLanguage(newLang)
-                                                    viewModel.updateLanguagePreference(newLang.code)
-                                                },
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 2.dp),
+                                            ) {
+                                                ThemeToggleButton(
+                                                    isDark = isDark,
+                                                    onToggle = {
+                                                        val next = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
+                                                        onSelectThemeMode(next)
+                                                        viewModel.updateThemePreference(next.code)
+                                                    },
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(1.dp)
+                                                        .height(18.dp)
+                                                        .background(pulse.glassBorder),
+                                                )
+                                                LanguageSelectorButton(
+                                                    onSelectLanguage = { newLang ->
+                                                        onSelectLanguage(newLang)
+                                                        viewModel.updateLanguagePreference(newLang.code)
+                                                    },
+                                                )
+                                            }
                                         }
                                     },
                                     colors = TopAppBarDefaults.topAppBarColors(

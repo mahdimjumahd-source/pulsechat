@@ -558,58 +558,56 @@ export default function App() {
             tab === "ai" ? "ai-hide-on-kbd " : ""
           }flex shrink-0 items-center justify-between gap-2 border-b border-[#007B68]/10 dark:border-[#00E5B4]/15 px-4 py-3`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="aurora-gradient-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white">
-              <MessageCircle className="h-5 w-5" />
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="aurora-gradient-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white">
+              <MessageCircle className="h-4.5 w-4.5" />
             </div>
-            <div className="min-w-0">
-              <div className="truncate font-bold leading-tight">{t.appName}</div>
-              {me?.accountId && (
-                <div className="text-[11px] font-semibold text-[#007B68] dark:text-[#00E5B4]">
-                  {me.accountId}
-                </div>
-              )}
-            </div>
+            {me?.accountId && (
+              <div className="truncate text-xs font-bold text-[#007B68] dark:text-[#00E5B4]">
+                {me.accountId}
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-nowrap items-center gap-2 shrink-0">
-            <button
-              onClick={handleToggleTheme}
-              className="glass-card flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#007B68] dark:text-[#00E5B4] hover:scale-105 transition"
-              aria-label={t.themeLabel}
-              title={t.themeLabel}
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-            <div className="relative shrink-0">
+          <div className="relative shrink-0">
+            <div className="glass-card inline-flex flex-nowrap items-center gap-0.5 rounded-full p-1">
+              <button
+                onClick={handleToggleTheme}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#007B68] dark:text-[#00E5B4] hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] transition"
+                aria-label={t.themeLabel}
+                title={t.themeLabel}
+              >
+                {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
+              <span className="h-4 w-px bg-[#007B68]/20 dark:bg-[#00E5B4]/25" aria-hidden="true" />
               <button
                 onClick={() => setLangMenuOpen((o) => !o)}
-                className="glass-card flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#096E5E] dark:text-[#43CFAF] hover:scale-105 transition"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#096E5E] dark:text-[#43CFAF] hover:bg-[#D0F7EE]/70 dark:hover:bg-[#10242A] transition"
                 aria-label={t.languageLabel}
                 title={t.languageLabel}
               >
                 <Globe className="h-4 w-4" />
               </button>
-              {langMenuOpen && (
-                <div className="absolute end-0 mt-1 w-44 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12201C] shadow-xl py-1 z-40">
-                  {LANGUAGES.map((l) => (
-                    <button
-                      key={l.code}
-                      onClick={() => {
-                        handleSelectLanguage(l.code);
-                        setLangMenuOpen(false);
-                      }}
-                      className={`flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-[#1B2E29] ${
-                        l.code === lang ? "font-bold text-[#096E5E] dark:text-[#43CFAF]" : ""
-                      }`}
-                    >
-                      <span>{l.flag}</span>
-                      <span>{l.nativeName}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
+            {langMenuOpen && (
+              <div className="absolute end-0 mt-1.5 w-44 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12201C] shadow-xl py-1 z-40">
+                {LANGUAGES.map((l) => (
+                  <button
+                    key={l.code}
+                    onClick={() => {
+                      handleSelectLanguage(l.code);
+                      setLangMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-[#1B2E29] ${
+                      l.code === lang ? "font-bold text-[#096E5E] dark:text-[#43CFAF]" : ""
+                    }`}
+                  >
+                    <span>{l.flag}</span>
+                    <span>{l.nativeName}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </header>
 
