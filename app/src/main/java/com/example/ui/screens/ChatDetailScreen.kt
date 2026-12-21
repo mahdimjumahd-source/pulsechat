@@ -20,16 +20,19 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -198,12 +201,42 @@ fun ChatDetailScreen(
         }
     }
 
+    var isTypingSent by remember { mutableStateOf(false) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val isImeOpen = WindowInsets.ime.getBottom(density) > 0
+
+    // Throttle Firestore typing updates so we don't write on every keystroke
+    LaunchedEffect(messageText) {
+        val hasText = messageText.isNotBlank()
+        if (!hasText) {
+            if (isTypingSent) {
+                isTypingSent = false
+                onSetTyping(false)
+            }
+            return@LaunchedEffect
+        }
+        if (!isTypingSent) {
+            isTypingSent = true
+            onSetTyping(true)
+        }
+        kotlinx.coroutines.delay(2200L)
+        if (isTypingSent) {
+            isTypingSent = false
+            onSetTyping(false)
+        }
+    }
+
     val listState = rememberLazyListState()
     LaunchedEffect(visibleMessages.size) {
         if (visibleMessages.isNotEmpty()) {
             listState.animateScrollToItem(visibleMessages.lastIndex)
         }
         onMarkRead(messages)
+    }
+    LaunchedEffect(isImeOpen) {
+        if (isImeOpen && visibleMessages.isNotEmpty()) {
+            listState.scrollToItem(visibleMessages.lastIndex)
+        }
     }
 
     // Zero-permission Android Photo Picker (Google Play policy compliant!)
@@ -742,7 +775,7 @@ fun ChatDetailScreen(
             tonalElevation = 2.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding(),
+                .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime)),
         ) {
             if (isRecording) {
                 Row(
@@ -834,7 +867,6 @@ fun ChatDetailScreen(
                         value = messageText,
                         onValueChange = {
                             messageText = it
-                            onSetTyping(it.isNotBlank())
                         },
                         placeholder = {
                             Text(

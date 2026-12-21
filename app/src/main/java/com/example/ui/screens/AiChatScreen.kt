@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,11 +53,14 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -187,10 +192,23 @@ fun AiChatScreen(
         }
     }
 
+    var imageGenMode by remember { mutableStateOf(false) }
+
     fun submitCurrent() {
         val text = inputText.trim()
         val attachment = pendingAttachment
         if ((text.isEmpty() && attachment == null) || uiState.isThinking) return
+        if (imageGenMode) {
+            if (text.isEmpty()) return
+            inputText = ""
+            pendingAttachment = null
+            aiViewModel.generateImage(
+                rawPrompt = text,
+                referenceImage = attachment?.takeIf { it.isImage },
+                labelFallback = strings.aiGeneratedImageLabel,
+            )
+            return
+        }
         val promptToSend = if (text.isEmpty() && attachment?.isImage == true) {
             strings.aiImagePromptHint
         } else {
@@ -220,16 +238,27 @@ fun AiChatScreen(
         }
     }
 
+    val aiDensity = androidx.compose.ui.platform.LocalDensity.current
+    val aiImeOpen = WindowInsets.ime.getBottom(aiDensity) > 0
+
     LaunchedEffect(messages.size, streamingHere.length, isThinkingHere) {
         val count = messages.size + if (streamingHere.isNotEmpty() || isThinkingHere) 1 else 0
         if (count > 0) {
             listState.animateScrollToItem(count - 1)
         }
     }
+    LaunchedEffect(aiImeOpen) {
+        val count = messages.size + if (streamingHere.isNotEmpty() || isThinkingHere) 1 else 0
+        if (aiImeOpen && count > 0) {
+            listState.scrollToItem(count - 1)
+        }
+    }
 
     val errorBannerText = when (val err = uiState.error) {
         AiErrorKind.Timeout -> strings.aiErrorTimeout
         AiErrorKind.Empty -> strings.aiErrorEmpty
+        AiErrorKind.ImageTimeout -> strings.aiImageGenTimeout
+        AiErrorKind.ImageEmpty -> strings.aiImageGenEmpty
         is AiErrorKind.Connection -> err.detail?.let { "${strings.aiErrorConnection} $it" } ?: strings.aiErrorTitle
         null -> null
     }
@@ -321,6 +350,85 @@ fun AiChatScreen(
             }
         }
 
+        // Mode Switcher Pills: Chat vs Generate Image
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (!imageGenMode) MaterialTheme.colorScheme.primary else pulse.glassSurface,
+                border = BorderStroke(1.dp, if (!imageGenMode) MaterialTheme.colorScheme.primary else pulse.glassBorder),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        PulseSoundEngine.playClick()
+                        imageGenMode = false
+                    }
+                    .testTag("ai_mode_chat_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (!imageGenMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.aiModeChat,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (!imageGenMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (imageGenMode) MaterialTheme.colorScheme.primary else pulse.glassSurface,
+                border = BorderStroke(1.dp, if (imageGenMode) MaterialTheme.colorScheme.primary else pulse.glassBorder),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        PulseSoundEngine.playClick()
+                        imageGenMode = true
+                    }
+                    .testTag("ai_mode_image_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Palette,
+                        contentDescription = null,
+                        tint = if (imageGenMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.aiModeImage,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (imageGenMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
         // Messages area
         if (messages.isEmpty() && !isThinkingHere && streamingHere.isEmpty()) {
             Box(
@@ -367,13 +475,31 @@ fun AiChatScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     ) {
-                        QuickPromptChip(strings.aiQuickSummarize) { inputText = "${strings.aiQuickSummarize}: " }
-                        QuickPromptChip(strings.aiQuickTranslate) { inputText = "${strings.aiQuickTranslate}: " }
-                        QuickPromptChip(strings.aiQuickWrite) { inputText = "${strings.aiQuickWrite}: " }
-                        QuickPromptChip(strings.aiQuickAnalyzeImage) {
-                            imagePicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
+                        if (imageGenMode) {
+                            QuickPromptChip(strings.aiStyleRealistic) {
+                                inputText = "${strings.aiStyleRealistic}: "
+                            }
+                            QuickPromptChip(strings.aiStyleAnime) {
+                                inputText = "${strings.aiStyleAnime}: "
+                            }
+                            QuickPromptChip(strings.aiStyle3d) {
+                                inputText = "${strings.aiStyle3d}: "
+                            }
+                            QuickPromptChip(strings.aiStyleLogo) {
+                                inputText = "${strings.aiStyleLogo}: "
+                            }
+                        } else {
+                            QuickPromptChip(strings.aiModeImage) {
+                                imageGenMode = true
+                            }
+                            QuickPromptChip(strings.aiQuickSummarize) { inputText = "${strings.aiQuickSummarize}: " }
+                            QuickPromptChip(strings.aiQuickTranslate) { inputText = "${strings.aiQuickTranslate}: " }
+                            QuickPromptChip(strings.aiQuickWrite) { inputText = "${strings.aiQuickWrite}: " }
+                            QuickPromptChip(strings.aiQuickAnalyzeImage) {
+                                imagePicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            }
                         }
                     }
                 }
@@ -394,6 +520,14 @@ fun AiChatScreen(
                         showRegenerate = isLastAssistant && !uiState.isThinking,
                         onCopy = { copyText(msg.text) },
                         onRegenerate = { aiViewModel.regenerateLastReply(language) },
+                        onSaveImage = { bmp ->
+                            val ok = MediaUtils.saveBitmapToGallery(context, bmp)
+                            PulseSoundEngine.playClick()
+                            onShowMessage(if (ok) strings.aiImageSaved else strings.aiImageSaveFailed)
+                        },
+                        onShareImage = { bmp ->
+                            MediaUtils.shareBitmap(context, bmp, msg.text)
+                        },
                     )
                 }
                 if (streamingHere.isNotEmpty()) {
@@ -420,26 +554,48 @@ fun AiChatScreen(
                 } else if (isThinkingHere) {
                     item(key = "thinking_indicator") {
                         Surface(
-                            shape = CircleShape,
+                            shape = if (uiState.isGeneratingImage) RoundedCornerShape(22.dp) else CircleShape,
                             color = pulse.glassSurface,
                             border = BorderStroke(1.dp, pulse.glassBorder),
                             modifier = Modifier.padding(start = 4.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = strings.aiThinking,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            if (uiState.isGeneratingImage) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .widthIn(min = 220.dp, max = 280.dp)
+                                        .padding(horizontal = 20.dp, vertical = 28.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(34.dp),
+                                        strokeWidth = 3.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = strings.aiGeneratingImage,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.aiThinking,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -483,13 +639,23 @@ fun AiChatScreen(
                     uiState.lastFailed?.let { failed ->
                         IconButton(
                             onClick = {
-                                aiViewModel.sendPrompt(
-                                    rawText = failed.prompt,
-                                    language = language,
-                                    attachment = failed.attachment,
-                                    isRetry = true,
-                                    targetSessionOverride = failed.sessionId,
-                                )
+                                if (failed.isImageGen) {
+                                    aiViewModel.generateImage(
+                                        rawPrompt = failed.prompt,
+                                        referenceImage = failed.attachment,
+                                        labelFallback = strings.aiGeneratedImageLabel,
+                                        isRetry = true,
+                                        targetSessionOverride = failed.sessionId,
+                                    )
+                                } else {
+                                    aiViewModel.sendPrompt(
+                                        rawText = failed.prompt,
+                                        language = language,
+                                        attachment = failed.attachment,
+                                        isRetry = true,
+                                        targetSessionOverride = failed.sessionId,
+                                    )
+                                }
                             },
                             modifier = Modifier.testTag("ai_retry_button"),
                         ) {
@@ -653,7 +819,12 @@ fun AiChatScreen(
                         onValueChange = { inputText = it },
                         placeholder = {
                             Text(
-                                text = if (pendingAttachment != null) strings.aiSendImageHint else strings.aiInputHint,
+                                text = when {
+                                    imageGenMode && pendingAttachment?.isImage == true -> strings.aiImageEditHint
+                                    imageGenMode -> strings.aiImagePromptPlaceholder
+                                    pendingAttachment != null -> strings.aiSendImageHint
+                                    else -> strings.aiInputHint
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -845,10 +1016,15 @@ private fun AiMessageBubble(
     showRegenerate: Boolean,
     onCopy: () -> Unit,
     onRegenerate: () -> Unit,
+    onSaveImage: (Bitmap) -> Unit = {},
+    onShareImage: (Bitmap) -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val pulse = LocalPulseColors.current
     val isUser = msg.role == "user"
+    val previewBitmap = remember(msg.imageBase64) {
+        msg.imageBase64?.takeIf { it.isNotBlank() }?.let { decodePreviewBitmap(it) }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -867,20 +1043,17 @@ private fun AiMessageBubble(
             modifier = Modifier.widthIn(max = 315.dp),
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                if (!msg.imageBase64.isNullOrBlank()) {
-                    val bmp = remember(msg.imageBase64) { decodePreviewBitmap(msg.imageBase64) }
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = msg.attachmentName ?: strings.aiAttachImage,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 220.dp)
-                                .clip(RoundedCornerShape(14.dp)),
-                        )
-                        if (msg.text.isNotBlank()) Spacer(modifier = Modifier.height(8.dp))
-                    }
+                if (previewBitmap != null) {
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = msg.attachmentName ?: strings.aiGeneratedImageLabel,
+                        contentScale = if (isUser) ContentScale.Crop else ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = if (isUser) 220.dp else 320.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                    )
+                    if (msg.text.isNotBlank()) Spacer(modifier = Modifier.height(8.dp))
                 } else if (!msg.attachmentName.isNullOrBlank() && isUser) {
                     Surface(
                         shape = CircleShape,
@@ -917,20 +1090,46 @@ private fun AiMessageBubble(
                 }
             }
         }
-        if (!isUser && msg.text.isNotBlank()) {
+        if (!isUser && (msg.text.isNotBlank() || previewBitmap != null)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onCopy) {
-                    Icon(
-                        Icons.Filled.ContentCopy,
-                        contentDescription = strings.aiCopyReply,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
+                if (previewBitmap != null) {
+                    IconButton(
+                        onClick = { onSaveImage(previewBitmap) },
+                        modifier = Modifier.testTag("ai_save_image_button"),
+                    ) {
+                        Icon(
+                            Icons.Filled.Download,
+                            contentDescription = strings.aiSaveImage,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { onShareImage(previewBitmap) },
+                        modifier = Modifier.testTag("ai_share_image_button"),
+                    ) {
+                        Icon(
+                            Icons.Filled.Share,
+                            contentDescription = strings.share,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
-                if (showRegenerate) {
+                if (msg.text.isNotBlank()) {
+                    IconButton(onClick = onCopy) {
+                        Icon(
+                            Icons.Filled.ContentCopy,
+                            contentDescription = strings.aiCopyReply,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (showRegenerate && previewBitmap == null) {
                     IconButton(onClick = onRegenerate) {
                         Icon(
                             Icons.Filled.Refresh,

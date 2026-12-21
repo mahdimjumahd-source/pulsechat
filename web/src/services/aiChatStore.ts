@@ -14,11 +14,15 @@ export interface PendingAiRetry {
   prompt: string;
   attachment: AiAttachment | null;
   sessionId: string;
+  isImageGen?: boolean;
+  labelFallback?: string;
 }
 
 export type AiErrorKind =
   | { type: "timeout" }
   | { type: "empty" }
+  | { type: "image_timeout" }
+  | { type: "image_empty" }
   | { type: "missing_config" }
   | { type: "connection"; detail: string };
 
@@ -26,6 +30,7 @@ export interface AiChatStoreState {
   sessions: AiChatSession[];
   activeId: string | null;
   thinking: boolean;
+  generatingImage: boolean;
   thinkingSessionId: string | null;
   streamingText: string;
   error: AiErrorKind | null;
@@ -41,6 +46,7 @@ let state: AiChatStoreState = {
   sessions: initialSessions,
   activeId: initialSessions.length > 0 ? initialSessions[0].id : null,
   thinking: false,
+  generatingImage: false,
   thinkingSessionId: null,
   streamingText: "",
   error: null,
@@ -57,8 +63,8 @@ function emit(patch: Partial<AiChatStoreState>) {
 
 /**
  * Module-level persistent store for PulseChat AI Assistant.
- * Keeping Gemini streaming outside React component state ensures switching
- * from the AI tab to Chats and back NEVER cancels or drops an in-flight reply.
+ * Keeping Gemini streaming and image generation outside React component state ensures
+ * switching from the AI tab to Chats and back NEVER cancels or drops an in-flight reply.
  */
 export const aiChatStore = {
   getState(): AiChatStoreState {
@@ -166,6 +172,7 @@ export const aiChatStore = {
       sessions: updatedSessions,
       activeId: sessionId,
       thinking: true,
+      generatingImage: false,
       thinkingSessionId: sessionId,
       streamingText: "",
       error: null,
@@ -200,6 +207,7 @@ export const aiChatStore = {
       emit({
         sessions: nextSessions,
         thinking: false,
+        generatingImage: false,
         thinkingSessionId: null,
         streamingText: "",
         completedCounter: state.completedCounter + 1,
@@ -219,10 +227,143 @@ export const aiChatStore = {
       }
       emit({
         thinking: false,
+        generatingImage: false,
         thinkingSessionId: null,
         streamingText: "",
         error,
-        lastFailed: { prompt: clean, attachment, sessionId },
+        lastFailed: { prompt: clean, attachment, sessionId, isImageGen: false },
+      });
+    }
+  },
+
+  async generateImage(opts: {
+    rawPrompt: string;
+    referenceImage?: AiAttachment | null;
+    labelFallback: string;
+    isRetry?: boolean;
+    targetSessionOverride?: string | null;
+  }) {
+    const clean = opts.rawPrompt.trim();
+    const refImg = opts.referenceImage?.mimeType.startsWith("image/")
+      ? opts.referenceImage
+      : null;
+    if (!clean || state.thinking) return;
+
+    playSendMessage();
+
+    const targetCandidate = opts.targetSessionOverride ?? state.activeId;
+    const existing = targetCandidate
+      ? state.sessions.find((s) => s.id === targetCandidate) || null
+      : null;
+
+    let sessionId: string;
+    let updatedSessions: AiChatSession[];
+
+    const userMsg: AiChatMessage = {
+      id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      role: "user",
+      text: clean,
+      createdAt: Date.now(),
+      attachmentName: refImg?.name,
+      attachmentMimeType: refImg?.mimeType,
+      imageBase64: refImg?.base64Data,
+    };
+
+    if (!existing) {
+      const created = createAiSession(clean || opts.labelFallback);
+      sessionId = created.id;
+      const newSession: AiChatSession = {
+        ...created,
+        messages: [userMsg],
+        updatedAt: Date.now(),
+      };
+      updatedSessions = [newSession, ...state.sessions];
+    } else {
+      sessionId = existing.id;
+      const historyBefore = opts.isRetry
+        ? existing.messages.filter(
+            (m, i) =>
+              !(i === existing.messages.length - 1 && m.role === "user" && m.text === clean)
+          )
+        : existing.messages;
+      updatedSessions = state.sessions
+        .map((s) =>
+          s.id === sessionId
+            ? {
+                ...s,
+                messages: [...historyBefore, userMsg],
+                updatedAt: Date.now(),
+              }
+            : s
+        )
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+
+    saveAiSessions(updatedSessions);
+    emit({
+      sessions: updatedSessions,
+      activeId: sessionId,
+      thinking: true,
+      generatingImage: true,
+      thinkingSessionId: sessionId,
+      streamingText: "",
+      error: null,
+      lastFailed: null,
+    });
+
+    try {
+      const reply = await geminiAiRepository.generateImage(
+        clean,
+        refImg,
+        opts.labelFallback
+      );
+      const nextSessions = state.sessions
+        .map((s) =>
+          s.id === sessionId
+            ? {
+                ...s,
+                messages: [...s.messages, reply],
+                updatedAt: Date.now(),
+              }
+            : s
+        )
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+      saveAiSessions(nextSessions);
+      playReceiveMessage();
+      emit({
+        sessions: nextSessions,
+        thinking: false,
+        generatingImage: false,
+        thinkingSessionId: null,
+        streamingText: "",
+        completedCounter: state.completedCounter + 1,
+      });
+    } catch (err) {
+      console.error("Gemini Image Generation error:", err);
+      const raw = err instanceof Error ? err.message : String(err);
+      let error: AiErrorKind;
+      if (raw === "AI_TIMEOUT") {
+        error = { type: "image_timeout" };
+      } else if (raw === "EMPTY_IMAGE_RESPONSE") {
+        error = { type: "image_empty" };
+      } else if (raw === "FIREBASE_NOT_CONFIGURED") {
+        error = { type: "missing_config" };
+      } else {
+        error = { type: "connection", detail: raw };
+      }
+      emit({
+        thinking: false,
+        generatingImage: false,
+        thinkingSessionId: null,
+        streamingText: "",
+        error,
+        lastFailed: {
+          prompt: clean,
+          attachment: refImg,
+          sessionId,
+          isImageGen: true,
+          labelFallback: opts.labelFallback,
+        },
       });
     }
   },

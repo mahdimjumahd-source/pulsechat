@@ -1,4 +1,10 @@
-import { getGenerativeModel, type Content, type GenerativeModel, type Part } from "firebase/ai";
+import {
+  getGenerativeModel,
+  ResponseModality,
+  type Content,
+  type GenerativeModel,
+  type Part,
+} from "firebase/ai";
 import { ai } from "../firebase";
 import type { AppLanguageCode } from "../types";
 
@@ -34,13 +40,21 @@ export interface AiRepository {
     attachment?: AiAttachment | null,
     onPartialText?: (text: string) => void
   ): Promise<AiChatMessage>;
+  generateImage(
+    prompt: string,
+    referenceImage?: AiAttachment | null,
+    labelFallback?: string
+  ): Promise<AiChatMessage>;
 }
 
 const AI_HISTORY_KEY = "pulsechat_ai_history";
 const PRIMARY_MODEL = "gemini-4-hydrogen";
 const FALLBACK_MODEL = "gemini-3.5-flash-lite";
+const IMAGE_GEN_MODEL = "gemini-nano-banana-2.1";
 const PRIMARY_TIMEOUT_MS = 25_000;
 const FALLBACK_TIMEOUT_MS = 35_000;
+const IMAGE_GEN_TIMEOUT_MS = 60_000;
+const MAX_GENERATED_IMAGE_DIM = 1024;
 
 const SYSTEM_INSTRUCTION =
   "You are PulseChat AI Assistant, a helpful, concise, and friendly assistant inside " +
@@ -102,6 +116,7 @@ export function createAiSession(title: string): AiChatSession {
 
 let primaryModelCache: GenerativeModel | null = null;
 let fallbackModelCache: GenerativeModel | null = null;
+let imageGenModelCache: GenerativeModel | null = null;
 
 function getModels(): { primary: GenerativeModel; fallback: GenerativeModel } {
   if (!ai) {
@@ -120,6 +135,58 @@ function getModels(): { primary: GenerativeModel; fallback: GenerativeModel } {
     });
   }
   return { primary: primaryModelCache, fallback: fallbackModelCache };
+}
+
+function getImageGenModel(): GenerativeModel {
+  if (!ai) {
+    throw new Error("FIREBASE_NOT_CONFIGURED");
+  }
+  if (!imageGenModelCache) {
+    imageGenModelCache = getGenerativeModel(ai, {
+      model: IMAGE_GEN_MODEL,
+      generationConfig: {
+        responseModalities: [ResponseModality.IMAGE],
+      },
+    });
+  }
+  return imageGenModelCache;
+}
+
+async function compressGeneratedImage(
+  base64Data: string,
+  mimeType: string
+): Promise<{ base64Data: string; mimeType: string }> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => {
+      const maxDim = Math.max(img.width, img.height, 1);
+      if (maxDim <= MAX_GENERATED_IMAGE_DIM && mimeType === "image/jpeg") {
+        resolve({ base64Data, mimeType });
+        return;
+      }
+      const scale = Math.min(1, MAX_GENERATED_IMAGE_DIM / maxDim);
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve({ base64Data, mimeType });
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.86);
+      const compressed = dataUrl.split(",")[1];
+      if (compressed) {
+        resolve({ base64Data: compressed, mimeType: "image/jpeg" });
+      } else {
+        resolve({ base64Data, mimeType });
+      }
+    };
+    img.onerror = () => resolve({ base64Data, mimeType });
+    img.src = `data:${mimeType};base64,${base64Data}`;
+  });
 }
 
 function isTransientError(err: unknown): boolean {
@@ -253,6 +320,60 @@ export const geminiAiRepository: AiRepository = {
       role: "assistant",
       text,
       createdAt: Date.now(),
+    };
+  },
+
+  async generateImage(prompt, referenceImage, labelFallback = "") {
+    const cleanPrompt = prompt.trim();
+    if (!cleanPrompt) {
+      throw new Error("EMPTY_IMAGE_RESPONSE");
+    }
+
+    const model = getImageGenModel();
+    const parts: Part[] = [];
+    if (
+      referenceImage &&
+      referenceImage.mimeType.startsWith("image/") &&
+      referenceImage.base64Data
+    ) {
+      parts.push({
+        inlineData: {
+          data: referenceImage.base64Data,
+          mimeType: referenceImage.mimeType,
+        },
+      });
+    }
+    parts.push({ text: cleanPrompt });
+
+    const result = await withTimeout(
+      model.generateContent(parts),
+      IMAGE_GEN_TIMEOUT_MS
+    );
+
+    const responseParts = result.response.candidates?.[0]?.content?.parts ?? [];
+    const imagePart = responseParts.find(
+      (p) =>
+        "inlineData" in p &&
+        p.inlineData?.data &&
+        p.inlineData?.mimeType?.startsWith("image/")
+    );
+
+    if (!imagePart || !("inlineData" in imagePart) || !imagePart.inlineData) {
+      throw new Error("EMPTY_IMAGE_RESPONSE");
+    }
+
+    const rawMime = imagePart.inlineData.mimeType || "image/png";
+    const compressed = await compressGeneratedImage(imagePart.inlineData.data, rawMime);
+    const ext = compressed.mimeType === "image/jpeg" ? "jpg" : "png";
+
+    return {
+      id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      role: "assistant",
+      text: labelFallback,
+      createdAt: Date.now(),
+      attachmentName: `pulsechat_ai_${Date.now()}.${ext}`,
+      attachmentMimeType: compressed.mimeType,
+      imageBase64: compressed.base64Data,
     };
   },
 };

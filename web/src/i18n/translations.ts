@@ -208,6 +208,21 @@ export interface Strings {
   editingMessage: string;
   editedLabel: string;
   messageEdited: string;
+  aiModeChat: string;
+  aiModeImage: string;
+  aiImagePromptPlaceholder: string;
+  aiGeneratingImage: string;
+  aiGeneratedImageLabel: string;
+  aiSaveImage: string;
+  aiImageSaved: string;
+  aiImageSaveFailed: string;
+  aiImageGenEmpty: string;
+  aiImageGenTimeout: string;
+  aiImageEditHint: string;
+  aiStyleRealistic: string;
+  aiStyleAnime: string;
+  aiStyle3d: string;
+  aiStyleLogo: string;
 }
 
 export const YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@mhdy_m7006";
@@ -403,6 +418,21 @@ const ar: Strings = {
   editingMessage: "جارٍ تعديل الرسالة",
   editedLabel: "معدّلة",
   messageEdited: "تم تعديل الرسالة",
+  aiModeChat: "محادثة",
+  aiModeImage: "توليد صورة",
+  aiImagePromptPlaceholder: "صف الصورة التي تريد توليدها...",
+  aiGeneratingImage: "جارٍ توليد الصورة (قد يستغرق 30–60 ثانية)...",
+  aiGeneratedImageLabel: "صورة مولّدة بالذكاء الاصطناعي",
+  aiSaveImage: "حفظ الصورة",
+  aiImageSaved: "تم تنزيل الصورة",
+  aiImageSaveFailed: "تعذر حفظ الصورة",
+  aiImageGenEmpty: "لم يُرجع النموذج أي صورة",
+  aiImageGenTimeout: "انتهت مهلة توليد الصورة (60 ثانية). حاول مجدداً.",
+  aiImageEditHint: "صف التعديل المطلوب على الصورة...",
+  aiStyleRealistic: "واقعي",
+  aiStyleAnime: "أنمي",
+  aiStyle3d: "ثلاثي الأبعاد",
+  aiStyleLogo: "شعار",
 };
 
 const en: Strings = {
@@ -596,6 +626,21 @@ const en: Strings = {
   editingMessage: "Editing message",
   editedLabel: "edited",
   messageEdited: "Message updated",
+  aiModeChat: "Chat",
+  aiModeImage: "Generate image",
+  aiImagePromptPlaceholder: "Describe the image you want to create...",
+  aiGeneratingImage: "Generating image (may take 30–60s)...",
+  aiGeneratedImageLabel: "AI generated image",
+  aiSaveImage: "Save image",
+  aiImageSaved: "Image downloaded",
+  aiImageSaveFailed: "Could not save image",
+  aiImageGenEmpty: "The model did not return an image",
+  aiImageGenTimeout: "Image generation timed out (60s). Please try again.",
+  aiImageEditHint: "Describe how to edit this image...",
+  aiStyleRealistic: "Realistic",
+  aiStyleAnime: "Anime",
+  aiStyle3d: "3D Art",
+  aiStyleLogo: "Logo",
 };
 
 const zh: Strings = {
@@ -778,6 +823,21 @@ const zh: Strings = {
   editingMessage: "正在编辑消息",
   editedLabel: "已编辑",
   messageEdited: "消息已更新",
+  aiModeChat: "对话",
+  aiModeImage: "生成图片",
+  aiImagePromptPlaceholder: "描述你想生成的图片...",
+  aiGeneratingImage: "正在生成图片（约 30–60 秒）...",
+  aiGeneratedImageLabel: "AI 生成的图片",
+  aiSaveImage: "保存图片",
+  aiImageSaved: "图片已下载",
+  aiImageSaveFailed: "保存图片失败",
+  aiImageGenEmpty: "模型未返回图片",
+  aiImageGenTimeout: "生成图片超时（60 秒），请重试。",
+  aiImageEditHint: "描述你想如何编辑这张图片...",
+  aiStyleRealistic: "写实",
+  aiStyleAnime: "动漫",
+  aiStyle3d: "3D 艺术",
+  aiStyleLogo: "标志",
 };
 
 const es: Strings = {
@@ -911,6 +971,21 @@ const es: Strings = {
   editingMessage: "Editando mensaje",
   editedLabel: "editado",
   messageEdited: "Mensaje actualizado",
+  aiModeChat: "Chat",
+  aiModeImage: "Generar imagen",
+  aiImagePromptPlaceholder: "Describe la imagen que quieres crear...",
+  aiGeneratingImage: "Generando imagen (puede tardar 30–60 s)...",
+  aiGeneratedImageLabel: "Imagen generada por IA",
+  aiSaveImage: "Guardar imagen",
+  aiImageSaved: "Imagen descargada",
+  aiImageSaveFailed: "No se pudo guardar la imagen",
+  aiImageGenEmpty: "El modelo no devolvió ninguna imagen",
+  aiImageGenTimeout: "Se agotó el tiempo (60 s). Inténtalo de nuevo.",
+  aiImageEditHint: "Describe cómo editar esta imagen...",
+  aiStyleRealistic: "Realista",
+  aiStyleAnime: "Anime",
+  aiStyle3d: "Arte 3D",
+  aiStyleLogo: "Logo",
 };
 
 const ru: Strings = {
@@ -1044,6 +1119,21 @@ const ru: Strings = {
   editingMessage: "Редактирование сообщения",
   editedLabel: "изм.",
   messageEdited: "Сообщение обновлено",
+  aiModeChat: "Чат",
+  aiModeImage: "Создать фото",
+  aiImagePromptPlaceholder: "Опишите изображение для создания...",
+  aiGeneratingImage: "Генерация изображения (30–60 сек)...",
+  aiGeneratedImageLabel: "Изображение создано ИИ",
+  aiSaveImage: "Сохранить",
+  aiImageSaved: "Изображение скачано",
+  aiImageSaveFailed: "Не удалось сохранить изображение",
+  aiImageGenEmpty: "Модель не вернула изображение",
+  aiImageGenTimeout: "Время ожидания истекло (60 сек). Повторите.",
+  aiImageEditHint: "Опишите, как изменить это фото...",
+  aiStyleRealistic: "Реализм",
+  aiStyleAnime: "Аниме",
+  aiStyle3d: "3D-арт",
+  aiStyleLogo: "Логотип",
 };
 
 const fr: Strings = {
@@ -1177,6 +1267,21 @@ const fr: Strings = {
   editingMessage: "Modification du message",
   editedLabel: "modifié",
   messageEdited: "Message mis à jour",
+  aiModeChat: "Discussion",
+  aiModeImage: "Générer une image",
+  aiImagePromptPlaceholder: "Décrivez l'image que vous voulez créer...",
+  aiGeneratingImage: "Génération de l'image (30–60 s)...",
+  aiGeneratedImageLabel: "Image générée par IA",
+  aiSaveImage: "Enregistrer",
+  aiImageSaved: "Image téléchargée",
+  aiImageSaveFailed: "Impossible d'enregistrer l'image",
+  aiImageGenEmpty: "Le modèle n'a renvoyé aucune image",
+  aiImageGenTimeout: "Délai dépassé (60 s). Réessayez.",
+  aiImageEditHint: "Décrivez la modification souhaitée...",
+  aiStyleRealistic: "Réaliste",
+  aiStyleAnime: "Anime",
+  aiStyle3d: "Art 3D",
+  aiStyleLogo: "Logo",
 };
 
 const tr: Strings = {
@@ -1310,6 +1415,21 @@ const tr: Strings = {
   editingMessage: "Mesaj düzenleniyor",
   editedLabel: "düzenlendi",
   messageEdited: "Mesaj güncellendi",
+  aiModeChat: "Sohbet",
+  aiModeImage: "Görsel oluştur",
+  aiImagePromptPlaceholder: "Oluşturmak istediğiniz görseli tanımlayın...",
+  aiGeneratingImage: "Görsel oluşturuluyor (30–60 sn)...",
+  aiGeneratedImageLabel: "Yapay zeka görseli",
+  aiSaveImage: "Kaydet",
+  aiImageSaved: "Görsel indirildi",
+  aiImageSaveFailed: "Görsel kaydedilemedi",
+  aiImageGenEmpty: "Model bir görsel döndürmedi",
+  aiImageGenTimeout: "Süre doldu (60 sn). Tekrar deneyin.",
+  aiImageEditHint: "Bu görselde ne değişsin...",
+  aiStyleRealistic: "Gerçekçi",
+  aiStyleAnime: "Anime",
+  aiStyle3d: "3D Sanat",
+  aiStyleLogo: "Logo",
 };
 
 export const TRANSLATIONS: Record<AppLanguageCode, Strings> = {

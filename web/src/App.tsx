@@ -64,6 +64,7 @@ import { AboutModal, SplashScreen, YouTubeIcon } from "./components/Branding";
 import { WallpaperPickerModal } from "./components/WallpaperPicker";
 import { AiChatView } from "./components/AiChatView";
 import { aiChatStore } from "./services/aiChatStore";
+import { useVisualViewport } from "./hooks/useVisualViewport";
 import { YOUTUBE_CHANNEL_URL } from "./i18n/translations";
 import {
   loadSoundPreferences,
@@ -107,6 +108,7 @@ function loadStoredTheme(): ThemeMode {
 }
 
 export default function App() {
+  useVisualViewport();
   const [lang, setLang] = useState<AppLanguageCode>(loadStoredLang);
   const [themeMode, setThemeMode] = useState<ThemeMode>(loadStoredTheme);
   const [systemDark, setSystemDark] = useState(() =>
@@ -541,12 +543,12 @@ export default function App() {
   const showSidebarOnMobile = !selectedConversation || tab === "ai";
 
   return (
-    <div className="aurora-bg flex h-screen w-screen overflow-hidden text-[#082022] dark:text-[#E6F7F4]">
+    <div className="aurora-bg app-viewport flex w-full overflow-hidden text-[#082022] dark:text-[#E6F7F4]">
       {/* Sidebar */}
       <aside
         className={`${
           showSidebarOnMobile ? "flex" : "hidden"
-        } glass-panel md:flex w-full md:w-[340px] lg:w-[390px] shrink-0 flex-col border-e`}
+        } glass-panel md:flex h-full min-h-0 w-full md:w-[340px] lg:w-[390px] shrink-0 flex-col border-e`}
       >
         {/* Top Bar */}
         <header className="flex items-center justify-between gap-2 border-b border-[#007B68]/10 dark:border-[#00E5B4]/15 px-4 py-3">
@@ -640,7 +642,7 @@ export default function App() {
         </header>
 
         {/* Scrollable Tab Body */}
-        <div className={`flex-1 ${tab === "ai" ? "overflow-hidden flex flex-col" : "overflow-y-auto"}`}>
+        <div className={`flex-1 min-h-0 ${tab === "ai" ? "overflow-hidden flex flex-col" : "messages-scroll"}`}>
           {tab === "chats" && (
             <div className="space-y-3 p-3">
               <div className="flex items-center gap-2">
@@ -882,7 +884,7 @@ export default function App() {
         </div>
 
         {/* Bottom Navigation Bar — Futuristic Floating Circular Pill Dock */}
-        <nav className="glass-card mx-2.5 mb-3 mt-1 grid grid-cols-5 gap-1 rounded-full p-1.5">
+        <nav className="glass-card dock-safe-bottom mx-2.5 mt-1 shrink-0 grid grid-cols-5 gap-1 rounded-full p-1.5">
           {[
             { id: "chats" as ActiveTab, label: t.tabChats, icon: MessageCircle, badge: totalUnread },
             { id: "friends" as ActiveTab, label: t.tabFriends, icon: UserIcon, badge: incomingRequests.length },
@@ -927,7 +929,7 @@ export default function App() {
       <main
         className={`${
           selectedConversation && tab !== "ai" ? "flex" : "hidden md:flex"
-        } flex-1 flex-col min-w-0 bg-transparent`}
+        } h-full min-h-0 flex-1 flex-col min-w-0 overflow-hidden bg-transparent`}
       >
         {tab === "ai" ? (
           <AiChatView t={t} lang={lang} onNotify={notify} />
@@ -1114,7 +1116,7 @@ export default function App() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#0A322A] text-white px-5 py-2.5 text-sm shadow-xl">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#0A322A] text-white px-5 py-2.5 text-sm shadow-xl">
           {toast}
         </div>
       )}

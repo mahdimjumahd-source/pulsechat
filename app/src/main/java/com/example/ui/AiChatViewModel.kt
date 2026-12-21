@@ -26,6 +26,8 @@ private const val TAG = "AiChatViewModel"
 sealed interface AiErrorKind {
     data object Timeout : AiErrorKind
     data object Empty : AiErrorKind
+    data object ImageTimeout : AiErrorKind
+    data object ImageEmpty : AiErrorKind
     data class Connection(val detail: String?) : AiErrorKind
 }
 
@@ -33,12 +35,14 @@ data class PendingAiRetry(
     val prompt: String,
     val attachment: AiAttachment?,
     val sessionId: String,
+    val isImageGen: Boolean = false,
 )
 
 data class AiChatUiState(
     val sessions: List<AiChatSession> = emptyList(),
     val currentSessionId: String? = null,
     val isThinking: Boolean = false,
+    val isGeneratingImage: Boolean = false,
     val thinkingSessionId: String? = null,
     val streamingText: String = "",
     val error: AiErrorKind? = null,
@@ -235,10 +239,126 @@ class AiChatViewModel(
                 _uiState.update {
                     it.copy(
                         isThinking = false,
+                        isGeneratingImage = false,
                         thinkingSessionId = null,
                         streamingText = "",
                         error = kind,
-                        lastFailed = PendingAiRetry(text, attachment, sessionId),
+                        lastFailed = PendingAiRetry(text, attachment, sessionId, isImageGen = false),
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateImage(
+        rawPrompt: String,
+        referenceImage: AiAttachment? = null,
+        labelFallback: String = "",
+        isRetry: Boolean = false,
+        targetSessionOverride: String? = null,
+    ) {
+        val text = rawPrompt.trim()
+        val state = _uiState.value
+        if (text.isEmpty() || state.isThinking) return
+
+        PulseSoundEngine.playSendMessage()
+
+        val activeSessionId = targetSessionOverride ?: state.currentSessionId
+        val existing = state.sessions.firstOrNull { it.id == activeSessionId }
+        val sessionId = existing?.id ?: UUID.randomUUID().toString()
+        val sessionTitle = existing?.title?.takeIf { it.isNotBlank() } ?: text.take(42)
+
+        val historyBefore = if (isRetry) {
+            existing?.messages.orEmpty().dropLastWhile { it.role == "user" && it.text == text }
+        } else {
+            existing?.messages.orEmpty()
+        }
+
+        val userMessage = AiChatMessage(
+            role = "user",
+            text = text,
+            attachmentName = referenceImage?.name,
+            attachmentMimeType = referenceImage?.mimeType,
+            imageBase64 = if (referenceImage?.isImage == true) referenceImage.base64Data else null,
+        )
+
+        val updatedSession = AiChatSession(
+            id = sessionId,
+            title = sessionTitle,
+            updatedAtMs = System.currentTimeMillis(),
+            messages = historyBefore + userMessage,
+        )
+
+        _uiState.update { curr ->
+            val nextSessions = listOf(updatedSession) + curr.sessions.filterNot { it.id == sessionId }
+            persistSessions(nextSessions)
+            curr.copy(
+                sessions = nextSessions,
+                currentSessionId = sessionId,
+                isThinking = true,
+                isGeneratingImage = true,
+                thinkingSessionId = sessionId,
+                streamingText = "",
+                error = null,
+                lastFailed = null,
+            )
+        }
+
+        viewModelScope.launch {
+            try {
+                val reply = repository.generateImage(
+                    prompt = text,
+                    referenceImage = referenceImage,
+                    labelFallback = labelFallback,
+                )
+                PulseSoundEngine.playReceiveMessage(getApplication())
+                _uiState.update { curr ->
+                    val latest = curr.sessions.firstOrNull { it.id == sessionId } ?: updatedSession
+                    val withReply = latest.copy(
+                        updatedAtMs = System.currentTimeMillis(),
+                        messages = latest.messages + reply,
+                    )
+                    val nextSessions = listOf(withReply) + curr.sessions.filterNot { it.id == sessionId }
+                    persistSessions(nextSessions)
+                    curr.copy(
+                        sessions = nextSessions,
+                        isThinking = false,
+                        isGeneratingImage = false,
+                        thinkingSessionId = null,
+                        streamingText = "",
+                        completedEventCounter = curr.completedEventCounter + 1,
+                        lastCompletedSessionId = sessionId,
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Image generation timed out", e)
+                _uiState.update {
+                    it.copy(
+                        isThinking = false,
+                        isGeneratingImage = false,
+                        thinkingSessionId = null,
+                        streamingText = "",
+                        error = AiErrorKind.ImageTimeout,
+                        lastFailed = PendingAiRetry(text, referenceImage, sessionId, isImageGen = true),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Image generation failed", e)
+                val kind = if (e.message == "EMPTY_IMAGE_RESPONSE") {
+                    AiErrorKind.ImageEmpty
+                } else {
+                    AiErrorKind.Connection(e.localizedMessage?.takeIf { it.isNotBlank() })
+                }
+                _uiState.update {
+                    it.copy(
+                        isThinking = false,
+                        isGeneratingImage = false,
+                        thinkingSessionId = null,
+                        streamingText = "",
+                        error = kind,
+                        lastFailed = PendingAiRetry(text, referenceImage, sessionId, isImageGen = true),
                     )
                 }
             }

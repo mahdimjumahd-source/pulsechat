@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
@@ -38,6 +38,7 @@ import {
   setTyping,
 } from "../services/chatService";
 import { playSendMessage } from "../services/soundEffects";
+import { scheduleScrollToBottom } from "../hooks/useVisualViewport";
 
 const QUICK_EMOJIS = ["😊", "❤️", "👍", "😂", "🙏", "🎉", "🔥", "👌", "😍", "🤝"];
 
@@ -72,6 +73,156 @@ export function getConversationPeerUid(conv: Conversation, myUid: string): strin
   if (conv.type === "group") return null;
   return conv.memberUids.find((u) => u !== myUid) || null;
 }
+
+interface MessageBubbleProps {
+  msg: ChatMessage;
+  isGroup: boolean;
+  myUid: string;
+  isActive: boolean;
+  t: Strings;
+  onToggleActive: (id: string) => void;
+  onReply: (msg: ChatMessage) => void;
+  onEdit: (msg: ChatMessage) => void;
+  onDeleteForMe: (msg: ChatMessage) => void;
+  onDeleteForEveryone: (msg: ChatMessage) => void;
+}
+
+const MessageBubble = React.memo<MessageBubbleProps>(
+  ({
+    msg,
+    isGroup,
+    myUid,
+    isActive,
+    t,
+    onToggleActive,
+    onReply,
+    onEdit,
+    onDeleteForMe,
+    onDeleteForEveryone,
+  }) => {
+    const mine = msg.senderId === myUid;
+    const isRead = msg.readByUids.some((u) => u !== myUid);
+    const isDelivered = msg.deliveredToUids.some((u) => u !== myUid) || isRead;
+    const timeStr = msg.createdAt
+      ? msg.createdAt.toDate().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : "";
+
+    return (
+      <div className={`flex group ${mine ? "justify-end" : "justify-start"}`}>
+        <div
+          onClick={() => onToggleActive(msg.id)}
+          className={`max-w-[78%] sm:max-w-[65%] rounded-2xl px-3.5 py-2 shadow-sm ${
+            mine
+              ? "bg-[#D9F5EC] text-[#0B2E26] dark:bg-[#14473B] dark:text-[#E5F7F1]"
+              : "bg-white text-[#12211D] dark:bg-[#192B26] dark:text-[#E5F0EC]"
+          }`}
+        >
+          {isGroup && !mine && (
+            <div className="text-[11px] font-bold text-[#096E5E] dark:text-[#43CFAF] mb-0.5">
+              {msg.senderName}
+            </div>
+          )}
+          {msg.replyToMessageId && !msg.deletedForAll && (
+            <div className="mb-1.5 rounded-lg bg-black/5 dark:bg-white/10 px-2.5 py-1 text-xs">
+              <div className="font-bold text-[#096E5E] dark:text-[#43CFAF]">{msg.replyToSenderName}</div>
+              <div className="truncate opacity-80">{msg.replyToText}</div>
+            </div>
+          )}
+          {msg.deletedForAll ? (
+            <p className="text-sm italic opacity-60">{t.messageDeletedAll}</p>
+          ) : msg.type === "image" && msg.mediaDataBase64 ? (
+            <div className="space-y-1.5">
+              <img
+                src={`data:image/jpeg;base64,${msg.mediaDataBase64}`}
+                alt={msg.mediaName}
+                loading="lazy"
+                decoding="async"
+                className="max-h-64 rounded-xl object-cover"
+              />
+              {msg.text && msg.text !== t.imageMessageLabel && (
+                <p className="text-sm whitespace-pre-wrap break-words">{msg.text}</p>
+              )}
+            </div>
+          ) : msg.type === "voice" && msg.mediaDataBase64 ? (
+            <audio
+              controls
+              src={`data:${msg.mediaMimeType || "audio/webm"};base64,${msg.mediaDataBase64}`}
+              className="max-w-[230px]"
+            />
+          ) : msg.type === "file" && msg.mediaDataBase64 ? (
+            <a
+              href={`data:${msg.mediaMimeType || "application/octet-stream"};base64,${msg.mediaDataBase64}`}
+              download={msg.mediaName || "file"}
+              className="flex items-center gap-2 underline text-sm"
+            >
+              <FileText className="h-4 w-4 shrink-0" />
+              <span className="truncate">{msg.mediaName || msg.text}</span>
+            </a>
+          ) : (
+            <p className="text-[15px] whitespace-pre-wrap break-words">{msg.text}</p>
+          )}
+
+          <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] opacity-65">
+            <div
+              className={`${
+                isActive ? "flex" : "hidden group-hover:flex"
+              } items-center gap-1.5 me-2`}
+              onClick={(ev) => ev.stopPropagation()}
+            >
+              <button
+                onClick={() => onReply(msg)}
+                title={t.reply}
+                aria-label={t.reply}
+                className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10"
+              >
+                <Reply className="h-3.5 w-3.5" />
+              </button>
+              {mine && !msg.deletedForAll && ["text", "image", "file"].includes(msg.type) && (
+                <button
+                  onClick={() => onEdit(msg)}
+                  title={t.editMessage}
+                  aria-label={t.editMessage}
+                  className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10 text-[#096E5E] dark:text-[#43CFAF]"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                onClick={() => onDeleteForMe(msg)}
+                title={t.deleteForMe}
+                aria-label={t.deleteForMe}
+                className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+              {mine && !msg.deletedForAll && (
+                <button
+                  onClick={() => onDeleteForEveryone(msg)}
+                  className="rounded-full p-1 text-red-600 hover:bg-red-500/15"
+                  title={t.deleteForEveryone}
+                  aria-label={t.deleteForEveryone}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            {msg.edited && !msg.deletedForAll && (
+              <span className="italic">{t.editedLabel} •</span>
+            )}
+            <span>{timeStr}</span>
+            {mine && !msg.deletedForAll && (
+              isDelivered ? (
+                <CheckCheck className={`h-3.5 w-3.5 ${isRead ? "text-sky-500" : ""}`} />
+              ) : (
+                <Check className="h-3.5 w-3.5" />
+              )
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+);
 
 export const ChatPane: React.FC<ChatPaneProps> = ({
   t,
@@ -108,21 +259,101 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
   const [showAddMembers, setShowAddMembers] = useState(false);
   const [pickedUids, setPickedUids] = useState<string[]>([]);
 
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const imgInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const typingSentRef = useRef(false);
+  const typingIdleTimerRef = useRef<number | null>(null);
+  const focusScrollTimerRef = useRef<number | null>(null);
+  const lastConvIdRef = useRef<string | null>(null);
+  const convRef = useRef(conversation);
+  convRef.current = conversation;
+
+  const scheduleScroll = useCallback((behavior: ScrollBehavior = "auto") => {
+    scheduleScrollToBottom(scrollContainerRef.current, behavior);
+  }, []);
+
+  const stopTypingNow = useCallback(() => {
+    if (typingIdleTimerRef.current !== null) {
+      window.clearTimeout(typingIdleTimerRef.current);
+      typingIdleTimerRef.current = null;
+    }
+    if (typingSentRef.current) {
+      typingSentRef.current = false;
+      setTyping(convRef.current, me.userId, false).catch(() => {});
+    }
+  }, [me.userId]);
+
+  const notifyTypingThrottled = useCallback(
+    (hasContent: boolean) => {
+      if (typingIdleTimerRef.current !== null) {
+        window.clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
+      if (!hasContent) {
+        if (typingSentRef.current) {
+          typingSentRef.current = false;
+          setTyping(convRef.current, me.userId, false).catch(() => {});
+        }
+        return;
+      }
+      if (!typingSentRef.current) {
+        typingSentRef.current = true;
+        setTyping(convRef.current, me.userId, true).catch(() => {});
+      }
+      typingIdleTimerRef.current = window.setTimeout(() => {
+        typingIdleTimerRef.current = null;
+        if (typingSentRef.current) {
+          typingSentRef.current = false;
+          setTyping(convRef.current, me.userId, false).catch(() => {});
+        }
+      }, 2200);
+    },
+    [me.userId]
+  );
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    return () => {
+      if (typingIdleTimerRef.current !== null) {
+        window.clearTimeout(typingIdleTimerRef.current);
+      }
+      if (focusScrollTimerRef.current !== null) {
+        window.clearTimeout(focusScrollTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const isConvSwitch = lastConvIdRef.current !== conversation.id;
+    lastConvIdRef.current = conversation.id;
+    typingSentRef.current = false;
+    const rafId = scheduleScrollToBottom(
+      scrollContainerRef.current,
+      isConvSwitch ? "auto" : "smooth"
+    );
     markConversationRead(conversation, me.userId, messages).catch(() => {});
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [messages.length, conversation.id]);
 
-  const visibleMessages = messages
-    .filter((m) => !m.deletedForUids.includes(me.userId))
-    .filter((m) => {
-      const q = query.trim().toLowerCase();
+  const handleInputFocus = useCallback(() => {
+    scheduleScroll("auto");
+    if (focusScrollTimerRef.current !== null) {
+      window.clearTimeout(focusScrollTimerRef.current);
+    }
+    focusScrollTimerRef.current = window.setTimeout(() => {
+      scheduleScroll("auto");
+    }, 240);
+  }, [scheduleScroll]);
+
+  const visibleMessages = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return messages.filter((m) => {
+      if (m.deletedForUids.includes(me.userId)) return false;
       if (!q) return true;
       return (
         m.text.toLowerCase().includes(q) ||
@@ -130,6 +361,40 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
         m.senderName.toLowerCase().includes(q)
       );
     });
+  }, [messages, me.userId, query]);
+
+  const handleToggleMsgActive = useCallback((id: string) => {
+    setActiveMsgId((cur) => (cur === id ? null : id));
+  }, []);
+
+  const handleReplyMsg = useCallback((msg: ChatMessage) => {
+    setEditingMsg(null);
+    setReplyTo(msg);
+    setActiveMsgId(null);
+    inputRef.current?.focus();
+  }, []);
+
+  const handleEditMsg = useCallback((msg: ChatMessage) => {
+    setPendingPastedImage(null);
+    setReplyTo(null);
+    setEditingMsg(msg);
+    setText(msg.text);
+    setActiveMsgId(null);
+    inputRef.current?.focus();
+  }, []);
+
+  const handleDeleteForMe = useCallback(
+    (msg: ChatMessage) => {
+      deleteMessageForMe(convRef.current.id, msg, me.userId);
+      setActiveMsgId(null);
+    },
+    [me.userId]
+  );
+
+  const handleDeleteForAll = useCallback((msg: ChatMessage) => {
+    deleteMessageForEveryone(convRef.current.id, msg);
+    setActiveMsgId(null);
+  }, []);
 
   const peerForCall: PublicProfile | null = peerUid
     ? {
@@ -204,17 +469,21 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
       const target = editingMsg;
       setEditingMsg(null);
       setText("");
-      setTyping(conversation, me.userId, false).catch(() => {});
+      stopTypingNow();
       await editMessage(conversation, target, clean, me.userId);
       onNotify(t.messageEdited);
       return;
     }
     if (pendingPastedImage) {
       const img = pendingPastedImage;
+      const currentReply = replyTo;
       setPendingPastedImage(null);
       setText("");
+      setReplyTo(null);
       setShowEmoji(false);
-      setTyping(conversation, me.userId, false).catch(() => {});
+      stopTypingNow();
+      playSendMessage();
+      scheduleScroll("smooth");
       await sendMessage({
         conversation,
         me,
@@ -224,19 +493,19 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
         mediaMimeType: "image/jpeg",
         mediaSizeBytes: img.size,
         mediaDataBase64: img.base64,
-        replyTo,
+        replyTo: currentReply,
       });
-      playSendMessage();
-      setReplyTo(null);
       return;
     }
     if (!clean) return;
+    const currentReply = replyTo;
     setText("");
-    setShowEmoji(false);
-    setTyping(conversation, me.userId, false).catch(() => {});
-    await sendMessage({ conversation, me, type: "text", text: clean, replyTo });
-    playSendMessage();
     setReplyTo(null);
+    setShowEmoji(false);
+    stopTypingNow();
+    playSendMessage();
+    scheduleScroll("smooth");
+    await sendMessage({ conversation, me, type: "text", text: clean, replyTo: currentReply });
   }
 
   async function handleImagePicked(e: React.ChangeEvent<HTMLInputElement>) {
@@ -344,11 +613,11 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
 
   return (
     <div
-      className="flex h-full flex-col bg-[#F5F8F7] dark:bg-[#0B1412]"
+      className="flex h-full min-h-0 flex-col overflow-hidden bg-[#F5F8F7] dark:bg-[#0B1412]"
       onPaste={handlePasteEvent}
     >
       {/* Header */}
-      <header className="flex items-center gap-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#12201C] px-4 py-3">
+      <header className="shrink-0 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#12201C] px-4 py-3">
         <button
           onClick={onBack}
           className="md:hidden rounded-full p-2 hover:bg-slate-100 dark:hover:bg-[#1B2E29] transition"
@@ -447,7 +716,8 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
 
       {/* Messages */}
       <div
-        className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5 transition-all"
+        ref={scrollContainerRef}
+        className="messages-scroll flex-1 min-h-0 px-4 py-4 space-y-2.5"
         style={wallpaperStyleFor(wallpaper, isDark)}
       >
         {visibleMessages.length === 0 ? (
@@ -457,144 +727,22 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
             </span>
           </div>
         ) : (
-          visibleMessages.map((msg) => {
-            const mine = msg.senderId === me.userId;
-            const isRead = msg.readByUids.some((u) => u !== me.userId);
-            const isDelivered = msg.deliveredToUids.some((u) => u !== me.userId) || isRead;
-            const timeStr = msg.createdAt
-              ? msg.createdAt.toDate().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-              : "";
-            return (
-              <div key={msg.id} className={`flex group ${mine ? "justify-end" : "justify-start"}`}>
-                <div
-                  onClick={() => setActiveMsgId((cur) => (cur === msg.id ? null : msg.id))}
-                  className={`max-w-[78%] sm:max-w-[65%] rounded-2xl px-3.5 py-2 shadow-sm ${
-                    mine
-                      ? "bg-[#D9F5EC] text-[#0B2E26] dark:bg-[#14473B] dark:text-[#E5F7F1]"
-                      : "bg-white text-[#12211D] dark:bg-[#192B26] dark:text-[#E5F0EC]"
-                  }`}
-                >
-                  {isGroup && !mine && (
-                    <div className="text-[11px] font-bold text-[#096E5E] dark:text-[#43CFAF] mb-0.5">
-                      {msg.senderName}
-                    </div>
-                  )}
-                  {msg.replyToMessageId && !msg.deletedForAll && (
-                    <div className="mb-1.5 rounded-lg bg-black/5 dark:bg-white/10 px-2.5 py-1 text-xs">
-                      <div className="font-bold text-[#096E5E] dark:text-[#43CFAF]">{msg.replyToSenderName}</div>
-                      <div className="truncate opacity-80">{msg.replyToText}</div>
-                    </div>
-                  )}
-                  {msg.deletedForAll ? (
-                    <p className="text-sm italic opacity-60">{t.messageDeletedAll}</p>
-                  ) : msg.type === "image" && msg.mediaDataBase64 ? (
-                    <div className="space-y-1.5">
-                      <img
-                        src={`data:image/jpeg;base64,${msg.mediaDataBase64}`}
-                        alt={msg.mediaName}
-                        className="max-h-64 rounded-xl object-cover"
-                      />
-                      {msg.text && msg.text !== t.imageMessageLabel && (
-                        <p className="text-sm whitespace-pre-wrap break-words">{msg.text}</p>
-                      )}
-                    </div>
-                  ) : msg.type === "voice" && msg.mediaDataBase64 ? (
-                    <audio
-                      controls
-                      src={`data:${msg.mediaMimeType || "audio/webm"};base64,${msg.mediaDataBase64}`}
-                      className="max-w-[230px]"
-                    />
-                  ) : msg.type === "file" && msg.mediaDataBase64 ? (
-                    <a
-                      href={`data:${msg.mediaMimeType || "application/octet-stream"};base64,${msg.mediaDataBase64}`}
-                      download={msg.mediaName || "file"}
-                      className="flex items-center gap-2 underline text-sm"
-                    >
-                      <FileText className="h-4 w-4 shrink-0" />
-                      <span className="truncate">{msg.mediaName || msg.text}</span>
-                    </a>
-                  ) : (
-                    <p className="text-[15px] whitespace-pre-wrap break-words">{msg.text}</p>
-                  )}
-
-                  <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] opacity-65">
-                    <div
-                      className={`${
-                        activeMsgId === msg.id ? "flex" : "hidden group-hover:flex"
-                      } items-center gap-1.5 me-2`}
-                      onClick={(ev) => ev.stopPropagation()}
-                    >
-                      <button
-                        onClick={() => {
-                          setEditingMsg(null);
-                          setReplyTo(msg);
-                          setActiveMsgId(null);
-                        }}
-                        title={t.reply}
-                        aria-label={t.reply}
-                        className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10"
-                      >
-                        <Reply className="h-3.5 w-3.5" />
-                      </button>
-                      {mine && !msg.deletedForAll && ["text", "image", "file"].includes(msg.type) && (
-                        <button
-                          onClick={() => {
-                            setPendingPastedImage(null);
-                            setReplyTo(null);
-                            setEditingMsg(msg);
-                            setText(msg.text);
-                            setActiveMsgId(null);
-                          }}
-                          title={t.editMessage}
-                          aria-label={t.editMessage}
-                          className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10 text-[#096E5E] dark:text-[#43CFAF]"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      <button
-                        onClick={() => {
-                          deleteMessageForMe(conversation.id, msg, me.userId);
-                          setActiveMsgId(null);
-                        }}
-                        title={t.deleteForMe}
-                        aria-label={t.deleteForMe}
-                        className="rounded-full p-1 hover:bg-black/10 dark:hover:bg-white/10"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                      {mine && !msg.deletedForAll && (
-                        <button
-                          onClick={() => {
-                            deleteMessageForEveryone(conversation.id, msg);
-                            setActiveMsgId(null);
-                          }}
-                          className="rounded-full p-1 text-red-600 hover:bg-red-500/15"
-                          title={t.deleteForEveryone}
-                          aria-label={t.deleteForEveryone}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                    {msg.edited && !msg.deletedForAll && (
-                      <span className="italic">{t.editedLabel} •</span>
-                    )}
-                    <span>{timeStr}</span>
-                    {mine && !msg.deletedForAll && (
-                      isDelivered ? (
-                        <CheckCheck className={`h-3.5 w-3.5 ${isRead ? "text-sky-500" : ""}`} />
-                      ) : (
-                        <Check className="h-3.5 w-3.5" />
-                      )
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })
+          visibleMessages.map((msg) => (
+            <MessageBubble
+              key={msg.id}
+              msg={msg}
+              isGroup={isGroup}
+              myUid={me.userId}
+              isActive={activeMsgId === msg.id}
+              t={t}
+              onToggleActive={handleToggleMsgActive}
+              onReply={handleReplyMsg}
+              onEdit={handleEditMsg}
+              onDeleteForMe={handleDeleteForMe}
+              onDeleteForEveryone={handleDeleteForAll}
+            />
+          ))
         )}
-        <div ref={endRef} />
       </div>
 
       {/* Editing Bar */}
@@ -668,7 +816,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
       )}
 
       {/* Composer */}
-      <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#12201C] px-3 py-2.5 flex items-center gap-1.5">
+      <div className="sticky bottom-0 z-20 shrink-0 composer-safe-bottom border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#12201C] px-3 pt-2.5 flex items-center gap-1.5">
         <input ref={imgInputRef} type="file" accept="image/*" className="hidden" onChange={handleImagePicked} />
         <input ref={fileInputRef} type="file" accept=".pdf,.txt,.doc,.docx" className="hidden" onChange={handleFilePicked} />
 
@@ -686,10 +834,13 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
         </button>
 
         <input
+          ref={inputRef}
           value={text}
+          onFocus={handleInputFocus}
           onChange={(e) => {
-            setText(e.target.value);
-            setTyping(conversation, me.userId, e.target.value.trim().length > 0).catch(() => {});
+            const val = e.target.value;
+            setText(val);
+            notifyTypingThrottled(val.trim().length > 0);
           }}
           onPaste={handlePasteEvent}
           onKeyDown={(e) => {

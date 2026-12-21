@@ -1,6 +1,7 @@
 package com.example.ai
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
@@ -9,13 +10,16 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -29,8 +33,10 @@ import java.util.UUID
 private const val TAG = "FirebaseAiRepo"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+private const val IMAGE_GEN_MODEL = "gemini-nano-banana-2.1"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val IMAGE_GEN_TIMEOUT_MS = 60_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -84,6 +90,12 @@ interface AiRepository {
         attachment: AiAttachment? = null,
         onPartialText: (String) -> Unit = {},
     ): AiChatMessage
+
+    suspend fun generateImage(
+        prompt: String,
+        referenceImage: AiAttachment? = null,
+        labelFallback: String = "",
+    ): AiChatMessage
 }
 
 /**
@@ -121,6 +133,16 @@ class FirebaseAiRepository : AiRepository {
 
     private val fallbackModel by lazy {
         createModel(modelName = FALLBACK_MODEL, level = ThinkingLevel.MINIMAL)
+    }
+
+    private val imageGenModel by lazy {
+        // Minimal safe baseline per Firebase AI Logic docs: omit imageConfig for reliable 1:1 1K output.
+        Firebase.ai.generativeModel(
+            modelName = IMAGE_GEN_MODEL,
+            generationConfig = generationConfig {
+                responseModalities = listOf(ResponseModality.IMAGE)
+            },
+        )
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -228,6 +250,71 @@ class FirebaseAiRepository : AiRepository {
         return AiChatMessage(
             role = "assistant",
             text = replyText,
+        )
+    }
+
+    override suspend fun generateImage(
+        prompt: String,
+        referenceImage: AiAttachment?,
+        labelFallback: String,
+    ): AiChatMessage {
+        val cleanPrompt = prompt.trim()
+        require(cleanPrompt.isNotEmpty()) { "Prompt cannot be empty" }
+
+        val inputBitmap: Bitmap? = if (referenceImage?.isImage == true && !referenceImage.base64Data.isNullOrBlank()) {
+            try {
+                val bytes = Base64.decode(referenceImage.base64Data, Base64.NO_WRAP)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+
+        val response = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
+            if (inputBitmap != null) {
+                imageGenModel.generateContent(
+                    content {
+                        image(inputBitmap)
+                        text(cleanPrompt)
+                    }
+                )
+            } else {
+                imageGenModel.generateContent(cleanPrompt)
+            }
+        }
+
+        val imagePart = response.candidates.firstOrNull()
+            ?.content?.parts?.filterIsInstance<ImagePart>()
+            ?.firstOrNull()
+
+        val outputBitmap = imagePart?.image
+            ?: throw IllegalStateException("EMPTY_IMAGE_RESPONSE")
+
+        // Scale down gently if >1024px so local JSON history remains fast and safe in memory.
+        val maxDim = 1024
+        val scale = minOf(1f, maxDim.toFloat() / maxOf(outputBitmap.width, outputBitmap.height).coerceAtLeast(1))
+        val finalBitmap = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                outputBitmap,
+                maxOf(1, (outputBitmap.width * scale).toInt()),
+                maxOf(1, (outputBitmap.height * scale).toInt()),
+                true,
+            )
+        } else {
+            outputBitmap
+        }
+        val out = ByteArrayOutputStream()
+        finalBitmap.compress(Bitmap.CompressFormat.JPEG, 86, out)
+        val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+
+        return AiChatMessage(
+            role = "assistant",
+            text = labelFallback,
+            attachmentName = "pulsechat_ai_${System.currentTimeMillis()}.jpg",
+            attachmentMimeType = "image/jpeg",
+            imageBase64 = b64,
         )
     }
 }

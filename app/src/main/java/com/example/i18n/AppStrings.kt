@@ -244,6 +244,21 @@ data class AppStrings(
     val editingMessage: String,
     val editedLabel: String,
     val messageEdited: String,
+    val aiModeChat: String,
+    val aiModeImage: String,
+    val aiImagePromptPlaceholder: String,
+    val aiGeneratingImage: String,
+    val aiGeneratedImageLabel: String,
+    val aiSaveImage: String,
+    val aiImageSaved: String,
+    val aiImageSaveFailed: String,
+    val aiImageGenEmpty: String,
+    val aiImageGenTimeout: String,
+    val aiImageEditHint: String,
+    val aiStyleRealistic: String,
+    val aiStyleAnime: String,
+    val aiStyle3d: String,
+    val aiStyleLogo: String,
 )
 
 const val YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@mhdy_m7006"
