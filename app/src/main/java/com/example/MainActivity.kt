@@ -201,8 +201,16 @@ class MainActivity : ComponentActivity() {
 
     private fun extractNotificationTarget(intent: Intent?) {
         val convId = intent?.getStringExtra(PulseNotificationHelper.EXTRA_CONVERSATION_ID)
+            ?: intent?.getStringExtra("conversationId")
+        val type = intent?.getStringExtra("type")
         val tab = intent?.getStringExtra(PulseNotificationHelper.EXTRA_TARGET_TAB)
+            ?: when (type) {
+                "friend_request" -> PulseNotificationHelper.TAB_FRIENDS
+                "message" -> if (!convId.isNullOrBlank()) PulseNotificationHelper.TAB_CHATS else null
+                else -> null
+            }
         val callId = intent?.getStringExtra(PulseNotificationHelper.EXTRA_INCOMING_CALL_ID)
+            ?: intent?.getStringExtra("callId")
         val callAction = intent?.getStringExtra(PulseNotificationHelper.EXTRA_INCOMING_CALL_ACTION)
         if (!convId.isNullOrBlank()) pendingConversationId.value = convId
         if (!tab.isNullOrBlank()) pendingTargetTab.value = tab
