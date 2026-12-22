@@ -50,6 +50,7 @@ service cloud.firestore {
              isValidOptionalString(data, 'photoUrl', 600) &&
              (!('language' in data) || data.language in ['ar', 'en', 'zh', 'es', 'ru', 'fr', 'tr']) &&
              (!('themeMode' in data) || data.themeMode in ['system', 'light', 'dark']) &&
+             isValidOptionalString(data, 'fcmToken', 512) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -182,7 +183,7 @@ service cloud.firestore {
                        isValidUserPrivate(incoming()) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'accountId', 'displayName', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'accountId', 'displayName', 'email', 'photoUrl', 'language', 'themeMode', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['userId', 'accountId', 'displayName', 'email', 'photoUrl', 'language', 'themeMode', 'fcmToken', 'createdAt', 'updatedAt']);
 
       allow update: if isSignedIn() &&
                        isValidUserPrivate(incoming()) &&
@@ -191,7 +192,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().accountId == existing().accountId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'language', 'themeMode', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'language', 'themeMode', 'fcmToken', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(userId);
     }

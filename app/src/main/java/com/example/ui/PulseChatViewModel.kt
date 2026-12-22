@@ -460,6 +460,30 @@ class PulseChatViewModel(
         }
     }
 
+    fun updateCallOfferSdp(callId: String, offerSdp: String) {
+        viewModelScope.launch {
+            repository.updateCallOfferSdp(callId, offerSdp)
+        }
+    }
+
+    fun updateCallAnswerSdp(callId: String, answerSdp: String) {
+        viewModelScope.launch {
+            repository.updateCallAnswerSdp(callId, answerSdp)
+        }
+    }
+
+    fun appendIceCandidate(callId: String, isCaller: Boolean, candidateJson: String) {
+        viewModelScope.launch {
+            repository.appendIceCandidate(callId, isCaller, candidateJson)
+        }
+    }
+
+    fun syncFcmToken(token: String) {
+        viewModelScope.launch {
+            repository.updateFcmToken(token)
+        }
+    }
+
     private suspend inline fun emitOrRethrow(
         error: Throwable,
         tag: String,

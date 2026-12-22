@@ -34,6 +34,8 @@ object PulseNotificationHelper {
 
     const val EXTRA_CONVERSATION_ID = "extra_conversation_id"
     const val EXTRA_TARGET_TAB = "extra_target_tab"
+    const val EXTRA_INCOMING_CALL_ID = "extra_incoming_call_id"
+    const val EXTRA_INCOMING_CALL_ACTION = "extra_incoming_call_action"
     const val TAB_FRIENDS = "friends"
     const val TAB_CHATS = "chats"
 

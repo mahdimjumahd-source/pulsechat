@@ -1,0 +1,12 @@
+{
+  "name": "pulsechat-functions",
+  "description": "Firebase Cloud Functions to wake sleeping Android devices for incoming PulseChat calls and new messages via high-priority FCM",
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.1.1"
+  }
+}

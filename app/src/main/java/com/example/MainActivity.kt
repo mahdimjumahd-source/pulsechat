@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -131,6 +132,7 @@ import com.example.audio.PulseSoundEngine
 import com.example.audio.RingtoneOption
 import com.example.ai.configureAppCheck
 import com.example.notifications.PulseNotificationHelper
+import com.example.service.IncomingCallRingService
 import com.example.ui.AiChatViewModel
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.FriendRequestsQueueCard
@@ -155,6 +157,8 @@ private enum class MainTab(val testTag: String) {
 class MainActivity : ComponentActivity() {
     private val pendingConversationId = mutableStateOf<String?>(null)
     private val pendingTargetTab = mutableStateOf<String?>(null)
+    private val pendingCallId = mutableStateOf<String?>(null)
+    private val pendingCallAction = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -177,9 +181,13 @@ class MainActivity : ComponentActivity() {
                 preferences = preferences,
                 pendingConversationId = pendingConversationId.value,
                 pendingTargetTab = pendingTargetTab.value,
+                pendingCallId = pendingCallId.value,
+                pendingCallAction = pendingCallAction.value,
                 onConsumeNotificationTarget = {
                     pendingConversationId.value = null
                     pendingTargetTab.value = null
+                    pendingCallId.value = null
+                    pendingCallAction.value = null
                 },
             )
         }
@@ -194,8 +202,31 @@ class MainActivity : ComponentActivity() {
     private fun extractNotificationTarget(intent: Intent?) {
         val convId = intent?.getStringExtra(PulseNotificationHelper.EXTRA_CONVERSATION_ID)
         val tab = intent?.getStringExtra(PulseNotificationHelper.EXTRA_TARGET_TAB)
+        val callId = intent?.getStringExtra(PulseNotificationHelper.EXTRA_INCOMING_CALL_ID)
+        val callAction = intent?.getStringExtra(PulseNotificationHelper.EXTRA_INCOMING_CALL_ACTION)
         if (!convId.isNullOrBlank()) pendingConversationId.value = convId
         if (!tab.isNullOrBlank()) pendingTargetTab.value = tab
+        if (!callId.isNullOrBlank()) {
+            pendingCallId.value = callId
+            pendingCallAction.value = callAction
+            enableShowOverLockScreen()
+        }
+    }
+
+    private fun enableShowOverLockScreen() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            }
+        } catch (_: Exception) {
+        }
     }
 }
 
@@ -204,6 +235,8 @@ private fun PulseChatRoot(
     preferences: AppPreferences,
     pendingConversationId: String? = null,
     pendingTargetTab: String? = null,
+    pendingCallId: String? = null,
+    pendingCallAction: String? = null,
     onConsumeNotificationTarget: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
@@ -324,6 +357,8 @@ private fun PulseChatRoot(
                         },
                         pendingConversationId = pendingConversationId,
                         pendingTargetTab = pendingTargetTab,
+                        pendingCallId = pendingCallId,
+                        pendingCallAction = pendingCallAction,
                         onConsumeNotificationTarget = onConsumeNotificationTarget,
                     )
                 }
@@ -357,6 +392,8 @@ private fun AuthenticatedPulseChat(
     onSelectRingtone: (String) -> Unit,
     pendingConversationId: String? = null,
     pendingTargetTab: String? = null,
+    pendingCallId: String? = null,
+    pendingCallAction: String? = null,
     onConsumeNotificationTarget: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
@@ -483,9 +520,35 @@ private fun AuthenticatedPulseChat(
         }
     }
 
-    // Navigate directly to the conversation/tab when user taps a notification
-    LaunchedEffect(pendingConversationId, pendingTargetTab) {
-        if (!pendingConversationId.isNullOrBlank()) {
+    // Sync saved/fresh FCM token to Firestore /users/{uid} so backend Cloud Functions can wake this device
+    LaunchedEffect(userPrivate?.userId) {
+        if (userPrivate != null) {
+            val savedToken = PulseNotificationHelper.getSavedFcmToken(context)
+            if (!savedToken.isNullOrBlank()) {
+                viewModel.syncFcmToken(savedToken)
+            }
+            try {
+                FirebaseMessaging.getInstance().token.addOnSuccessListener { fresh ->
+                    if (!fresh.isNullOrBlank()) {
+                        PulseNotificationHelper.saveFcmToken(context, fresh)
+                        viewModel.syncFcmToken(fresh)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // Navigate directly to the conversation/tab or handle incoming call notification actions
+    LaunchedEffect(pendingConversationId, pendingTargetTab, pendingCallId, pendingCallAction) {
+        if (!pendingCallId.isNullOrBlank()) {
+            IncomingCallRingService.stop(context)
+            when (pendingCallAction) {
+                "accept" -> viewModel.acceptCall(pendingCallId)
+                "decline" -> viewModel.declineCall(pendingCallId)
+            }
+            onConsumeNotificationTarget()
+        } else if (!pendingConversationId.isNullOrBlank()) {
             currentTab = MainTab.CHATS
             viewModel.selectConversation(pendingConversationId)
             onConsumeNotificationTarget()
@@ -615,7 +678,15 @@ private fun AuthenticatedPulseChat(
                 ActiveCallScreen(
                     call = activeCall,
                     currentUserId = currentUserId,
-                    onEndCall = { viewModel.endCall(activeCall.id) },
+                    onEndCall = {
+                        IncomingCallRingService.stop(context)
+                        viewModel.endCall(activeCall.id)
+                    },
+                    onOfferSdp = { sdp -> viewModel.updateCallOfferSdp(activeCall.id, sdp) },
+                    onAnswerSdp = { sdp -> viewModel.updateCallAnswerSdp(activeCall.id, sdp) },
+                    onLocalIceCandidate = { isCaller, candidateJson ->
+                        viewModel.appendIceCandidate(activeCall.id, isCaller, candidateJson)
+                    },
                     onToggleScreenShare = { sharing ->
                         viewModel.setCallScreenSharing(activeCall.id, sharing)
                     },
@@ -1063,8 +1134,14 @@ private fun AuthenticatedPulseChat(
             incomingRingingCall?.let { call ->
                 IncomingCallBanner(
                     call = call,
-                    onAccept = { viewModel.acceptCall(call.id) },
-                    onDecline = { viewModel.declineCall(call.id) },
+                    onAccept = {
+                        IncomingCallRingService.stop(context)
+                        viewModel.acceptCall(call.id)
+                    },
+                    onDecline = {
+                        IncomingCallRingService.stop(context)
+                        viewModel.declineCall(call.id)
+                    },
                 )
             }
         }

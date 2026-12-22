@@ -146,6 +146,7 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
   const addedScreenAudioSenderRef = useRef<RTCRtpSender | null>(null);
   const addedCallAudioSenderRef = useRef<RTCRtpSender | null>(null);
   const addedCandidatesRef = useRef<Set<string>>(new Set());
+  const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const lastAppliedOfferRef = useRef<string>("");
   const lastAppliedAnswerRef = useRef<string>("");
   const prevSharingUidRef = useRef<string>("");
@@ -568,36 +569,51 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
     }
   }, [isSelfSharing, peerIsSharing, camOn]);
 
-  // Handle initial signaling + SDP renegotiation (e.g. voice call screen share start/stop)
+  // Handle initial signaling + SDP renegotiation + queued ICE candidates
   useEffect(() => {
     const pc = pcRef.current;
     if (!pc || pc.signalingState === "closed") return;
 
+    const isRealSdp = (sdp?: string) =>
+      Boolean(sdp && sdp.length > 80 && sdp.includes("m=audio") && !sdp.includes("127.0.0.1"));
+
+    const flushPendingCandidates = () => {
+      if (!pc.remoteDescription || pc.signalingState === "closed") return;
+      while (pendingCandidatesRef.current.length > 0) {
+        const next = pendingCandidatesRef.current.shift();
+        if (next) {
+          pc.addIceCandidate(next).catch(() => {});
+        }
+      }
+    };
+
     const handleRenegotiation = async () => {
       if (
-        call.answerSdp &&
+        isRealSdp(call.answerSdp) &&
         call.answerSdp !== lastAppliedAnswerRef.current &&
         pc.signalingState === "have-local-offer"
       ) {
-        lastAppliedAnswerRef.current = call.answerSdp;
+        lastAppliedAnswerRef.current = call.answerSdp!;
         try {
           await pc.setRemoteDescription({ type: "answer", sdp: call.answerSdp });
+          flushPendingCandidates();
         } catch {
           // Ignore stale answer
         }
       } else if (
-        call.offerSdp &&
+        isRealSdp(call.offerSdp) &&
         call.offerSdp !== lastAppliedOfferRef.current &&
         (!isCaller || pc.signalingState === "stable")
       ) {
         // Skip applying our own offer if we just set it locally
         if (pc.localDescription?.sdp === call.offerSdp) {
-          lastAppliedOfferRef.current = call.offerSdp;
+          lastAppliedOfferRef.current = call.offerSdp!;
           return;
         }
-        lastAppliedOfferRef.current = call.offerSdp;
+        lastAppliedOfferRef.current = call.offerSdp!;
         try {
           await pc.setRemoteDescription({ type: "offer", sdp: call.offerSdp });
+          flushPendingCandidates();
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           await updateCallStatus(call.id, "accepted", answer.sdp).catch(() => {});
@@ -614,7 +630,12 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
       if (addedCandidatesRef.current.has(raw)) return;
       addedCandidatesRef.current.add(raw);
       try {
-        pc.addIceCandidate(JSON.parse(raw)).catch(() => {});
+        const parsed = JSON.parse(raw) as RTCIceCandidateInit;
+        if (pc.remoteDescription) {
+          pc.addIceCandidate(parsed).catch(() => {});
+        } else {
+          pendingCandidatesRef.current.push(parsed);
+        }
       } catch {}
     });
   }, [

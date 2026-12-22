@@ -102,11 +102,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MainActivity
 import com.example.R
 import com.example.audio.PulseSoundEngine
+import com.example.audio.WebRtcCallEngine
+import com.example.audio.WebRtcCallState
 import com.example.data.CallSession
 import com.example.i18n.LocalAppStrings
 import com.example.notifications.PulseNotificationHelper
 import com.example.service.ActiveCallService
 import com.example.service.ActiveCallServiceState
+import com.example.service.IncomingCallRingService
 import com.example.service.ScreenShareService
 import com.example.service.ScreenShareState
 import com.example.ui.components.UserAvatar
@@ -282,6 +285,9 @@ fun ActiveCallScreen(
     call: CallSession,
     currentUserId: String,
     onEndCall: () -> Unit,
+    onOfferSdp: (String) -> Unit = {},
+    onAnswerSdp: (String) -> Unit = {},
+    onLocalIceCandidate: (isCaller: Boolean, candidateJson: String) -> Unit = { _, _ -> },
     onToggleScreenShare: (Boolean) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
 ) {
@@ -295,15 +301,16 @@ fun ActiveCallScreen(
         context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
     }
 
+    val isCaller = call.callerId == currentUserId
     val isSelfSharing by ScreenShareState.isSharing.collectAsStateWithLifecycle()
     val latestScreenFrame by ScreenShareState.latestFrame.collectAsStateWithLifecycle()
     val resolutionLabel by ScreenShareState.resolutionLabel.collectAsStateWithLifecycle()
     val captureError by ScreenShareState.errorMessage.collectAsStateWithLifecycle()
 
     val isVideo = call.type == CallSession.TYPE_VIDEO
-    val peerName = if (call.callerId == currentUserId) call.calleeName else call.callerName
-    val peerPhoto = if (call.callerId == currentUserId) call.calleePhotoUrl else call.callerPhotoUrl
-    val peerAccountId = if (call.callerId == currentUserId) call.calleeAccountId else call.callerAccountId
+    val peerName = if (isCaller) call.calleeName else call.callerName
+    val peerPhoto = if (isCaller) call.calleePhotoUrl else call.callerPhotoUrl
+    val peerAccountId = if (isCaller) call.calleeAccountId else call.callerAccountId
 
     val peerIsSharing = call.screenSharingUid.isNotBlank() && call.screenSharingUid != currentUserId
     val anySharing = isSelfSharing || peerIsSharing
@@ -560,6 +567,56 @@ fun ActiveCallScreen(
         }
     }
 
+    // Real native WebRTC bidirectional voice audio engine
+    val webRtcEngine = remember(call.id, isCaller) {
+        WebRtcCallEngine(
+            context = context,
+            isCaller = isCaller,
+            onLocalOfferSdp = onOfferSdp,
+            onLocalAnswerSdp = onAnswerSdp,
+            onLocalIceCandidate = { json -> onLocalIceCandidate(isCaller, json) },
+        )
+    }
+    val rtcState by webRtcEngine.connectionState.collectAsStateWithLifecycle()
+
+    // Stop any incoming ringtone service the moment ActiveCallScreen opens
+    LaunchedEffect(call.id) {
+        IncomingCallRingService.stop(context)
+    }
+
+    // Start WebRTC audio engine once microphone permission is granted
+    LaunchedEffect(hasMicPermission, webRtcEngine) {
+        if (hasMicPermission) {
+            webRtcEngine.start()
+        }
+    }
+
+    // Feed remote SDP offer/answer into WebRTC engine
+    LaunchedEffect(call.offerSdp, webRtcEngine, hasMicPermission) {
+        if (hasMicPermission && !isCaller && call.offerSdp.isNotBlank()) {
+            webRtcEngine.onRemoteOfferReceived(call.offerSdp)
+        }
+    }
+    LaunchedEffect(call.answerSdp, webRtcEngine, hasMicPermission) {
+        if (hasMicPermission && isCaller && call.answerSdp.isNotBlank()) {
+            webRtcEngine.onRemoteAnswerReceived(call.answerSdp)
+        }
+    }
+
+    // Feed remote ICE candidates into WebRTC engine (automatically queued until SDP ready)
+    val remoteCandidates = if (isCaller) call.calleeCandidates else call.callerCandidates
+    LaunchedEffect(remoteCandidates, webRtcEngine, hasMicPermission) {
+        if (hasMicPermission && remoteCandidates.isNotEmpty()) {
+            webRtcEngine.onRemoteIceCandidatesReceived(remoteCandidates)
+        }
+    }
+
+    DisposableEffect(webRtcEngine) {
+        onDispose {
+            webRtcEngine.dispose()
+        }
+    }
+
     // Manage AudioFocus, AudioManager mode/speaker routing, and clean up services on exit
     DisposableEffect(Unit) {
         val prevMode = audioManager.mode
@@ -589,6 +646,7 @@ fun ActiveCallScreen(
         onDispose {
             stopAndReleaseCallAudio()
             cancelActiveCallBackgroundNotification(context)
+            IncomingCallRingService.stop(context)
             ActiveCallService.stop(context)
             ActiveCallServiceState.clearEndRequest()
             audioManager.isMicrophoneMute = false
@@ -607,8 +665,9 @@ fun ActiveCallScreen(
         }
     }
 
-    LaunchedEffect(isMuted) {
+    LaunchedEffect(isMuted, webRtcEngine) {
         audioManager.isMicrophoneMute = isMuted
+        webRtcEngine.setMuted(isMuted)
     }
 
     LaunchedEffect(isSpeakerOn) {
@@ -918,9 +977,15 @@ fun ActiveCallScreen(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = strings.qualityGood,
+                        text = when (rtcState) {
+                            WebRtcCallState.CONNECTED -> strings.qualityGood
+                            WebRtcCallState.CONNECTING -> "WebRTC • ..."
+                            WebRtcCallState.RECONNECTING -> "Reconnecting..."
+                            WebRtcCallState.FAILED -> "TURN/ICE failed"
+                            WebRtcCallState.IDLE -> strings.qualityGood
+                        },
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF7AD8C5),
+                        color = if (rtcState == WebRtcCallState.FAILED) Color(0xFFFF8A80) else Color(0xFF7AD8C5),
                     )
                 }
                 Spacer(modifier = Modifier.height(14.dp))

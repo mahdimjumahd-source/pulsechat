@@ -832,7 +832,6 @@ class ChatRepository(
             "participantUids" to listOf(uid, callee.userId).sorted(),
             "type" to type,
             "status" to CallSession.STATUS_RINGING,
-            "offerSdp" to "v=0\r\no=pulsechat 0 0 IN IP4 127.0.0.1\r\ns=$type\r\n",
             "callerCandidates" to emptyList<String>(),
             "calleeCandidates" to emptyList<String>(),
             "createdAt" to FieldValue.serverTimestamp(),
@@ -856,9 +855,6 @@ class ChatRepository(
             "status" to status,
             "updatedAt" to FieldValue.serverTimestamp(),
         )
-        if (status == CallSession.STATUS_ACCEPTED) {
-            updates["answerSdp"] = "v=0\r\no=pulsechat-answer 0 0 IN IP4 127.0.0.1\r\n"
-        }
         if (status == CallSession.STATUS_ENDED || status == CallSession.STATUS_DECLINED) {
             updates["screenSharingUid"] = ""
             updates["screenSharingName"] = ""
@@ -869,6 +865,76 @@ class ChatRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.UPDATE, "calls/$callId")
+        Result.failure(e)
+    }
+
+    suspend fun updateCallOfferSdp(callId: String, offerSdp: String): Result<Unit> = try {
+        requireUserId()
+        db.collection("calls").document(callId).update(
+            mapOf(
+                "offerSdp" to offerSdp.take(16_000),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "calls/$callId")
+        Result.failure(e)
+    }
+
+    suspend fun updateCallAnswerSdp(callId: String, answerSdp: String): Result<Unit> = try {
+        requireUserId()
+        db.collection("calls").document(callId).update(
+            mapOf(
+                "answerSdp" to answerSdp.take(16_000),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "calls/$callId")
+        Result.failure(e)
+    }
+
+    suspend fun appendIceCandidate(
+        callId: String,
+        isCaller: Boolean,
+        candidateJson: String,
+    ): Result<Unit> = try {
+        requireUserId()
+        val field = if (isCaller) "callerCandidates" else "calleeCandidates"
+        db.collection("calls").document(callId).update(
+            mapOf(
+                field to FieldValue.arrayUnion(candidateJson),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "calls/$callId")
+        Result.failure(e)
+    }
+
+    suspend fun updateFcmToken(token: String): Result<Unit> = try {
+        val uid = requireUserId()
+        val clean = token.trim().take(512)
+        if (clean.isEmpty()) return Result.success(Unit)
+        db.collection("users").document(uid).update(
+            mapOf(
+                "fcmToken" to clean,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
         Result.failure(e)
     }
 

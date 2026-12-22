@@ -26,6 +26,12 @@ class PulseFirebaseMessagingService : FirebaseMessagingService() {
 
         val data = remoteMessage.data
         val type = data["type"].orEmpty()
+
+        if (type == "call_cancel" || type == "call_ended" || type == "call_declined") {
+            IncomingCallRingService.stop(applicationContext)
+            return
+        }
+
         val isCall = type == "call" ||
             type == "incoming_call" ||
             type == "voice_call" ||
@@ -44,14 +50,24 @@ class PulseFirebaseMessagingService : FirebaseMessagingService() {
 
         if (body.isBlank() && remoteMessage.notification == null) return
 
+        if (isCall) {
+            val callId = data["callId"].orEmpty()
+            IncomingCallRingService.start(
+                context = applicationContext,
+                callId = callId,
+                callerName = title,
+                body = body,
+            )
+            return
+        }
+
         val conversationId = data["conversationId"]
         val targetTab = when (type) {
             "friend_request" -> PulseNotificationHelper.TAB_FRIENDS
             else -> if (!conversationId.isNullOrBlank()) PulseNotificationHelper.TAB_CHATS else null
         }
 
-        val notificationKey = data["callId"]
-            ?: conversationId
+        val notificationKey = conversationId
             ?: data["requestId"]
             ?: remoteMessage.messageId
             ?: System.currentTimeMillis().toString()
@@ -63,7 +79,7 @@ class PulseFirebaseMessagingService : FirebaseMessagingService() {
             notificationId = notificationKey.hashCode(),
             conversationId = conversationId,
             targetTab = targetTab,
-            isCall = isCall,
+            isCall = false,
         )
     }
 
