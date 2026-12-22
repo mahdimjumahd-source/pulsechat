@@ -12,6 +12,14 @@ import {
   ScreenShare,
   SignalHigh,
   SignalLow,
+  Music,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+  Bell,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 import type { CallSession } from "../types";
 import type { Strings } from "../i18n/translations";
@@ -24,13 +32,20 @@ import {
 } from "../services/chatService";
 import {
   applyScreenSenderQuality,
+  buildScreenShareConstraints,
+  buildScreenShareFallbackConstraints,
   createPeerConnection,
   inspectConnectionQuality,
-  SCREEN_SHARE_CONSTRAINTS,
-  SCREEN_SHARE_FALLBACK_CONSTRAINTS,
+  isDisplayMediaSupported,
   type QualitySample,
 } from "../services/webrtc";
 import { startIncomingRingtone, stopIncomingRingtone } from "../services/soundEffects";
+import {
+  closeOngoingCallNotification,
+  isNotificationSupported,
+  requestCallNotificationPermission,
+  showOngoingCallNotification,
+} from "../services/callNotifications";
 
 interface IncomingCallBannerProps {
   t: Strings;
@@ -47,10 +62,16 @@ export const IncomingCallBanner: React.FC<IncomingCallBannerProps> = ({
 }) => {
   useEffect(() => {
     startIncomingRingtone();
+    showOngoingCallNotification({
+      callerName: call.callerName,
+      bodyText: call.type === "video" ? t.incomingVideoCall : t.incomingVoiceCall,
+      returnLabel: t.returnToCall,
+    }).catch(() => {});
     return () => {
       stopIncomingRingtone();
+      closeOngoingCallNotification().catch(() => {});
     };
-  }, [call.id]);
+  }, [call.id, call.callerName, call.type, t.incomingVideoCall, t.incomingVoiceCall, t.returnToCall]);
 
   return (
     <div className="fixed top-4 inset-x-4 z-50 mx-auto max-w-md rounded-3xl bg-[#0A322A] text-white shadow-2xl border border-[#43CFAF]/30 p-4 flex items-center gap-3">
@@ -110,26 +131,46 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localScreenRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const remoteAudioStreamRef = useRef<MediaStream | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const callAudioElRef = useRef<HTMLAudioElement | null>(null);
+  const callAudioUrlRef = useRef<string | null>(null);
+  const callAudioCtxRef = useRef<AudioContext | null>(null);
+  const callAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const addedScreenSenderRef = useRef<RTCRtpSender | null>(null);
+  const addedScreenAudioSenderRef = useRef<RTCRtpSender | null>(null);
+  const addedCallAudioSenderRef = useRef<RTCRtpSender | null>(null);
   const addedCandidatesRef = useRef<Set<string>>(new Set());
   const lastAppliedOfferRef = useRef<string>("");
   const lastAppliedAnswerRef = useRef<string>("");
   const prevSharingUidRef = useRef<string>("");
   const qualitySampleRef = useRef<QualitySample>({ packetsSent: 0, packetsLost: 0 });
   const isSharingRef = useRef<boolean>(false);
+  const mutedRef = useRef<boolean>(false);
+  const wasSharingBeforeBgRef = useRef<boolean>(false);
+  const hadLiveMicBeforeBgRef = useRef<boolean>(false);
+  const callAudioPlayingRef = useRef<boolean>(false);
+
+  const screenShareSupported = isDisplayMediaSupported();
 
   const [muted, setMuted] = useState(false);
   const [camOn, setCamOn] = useState(isVideo);
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [seconds, setSeconds] = useState(0);
   const [mediaError, setMediaError] = useState<string | null>(null);
+  const [bgWarning, setBgWarning] = useState<string | null>(null);
+  const [notifHint, setNotifHint] = useState(false);
   const [isSelfSharing, setIsSelfSharing] = useState(false);
+  const [shareScreenAudio, setShareScreenAudio] = useState(true);
   const [lowQuality, setLowQuality] = useState(false);
   const [shareBanner, setShareBanner] = useState<string | null>(null);
+  const [callAudioName, setCallAudioName] = useState<string | null>(null);
+  const [callAudioPlaying, setCallAudioPlaying] = useState(false);
 
   const peerIsSharing =
     Boolean(call.screenSharingUid) && call.screenSharingUid !== currentUserId;
@@ -137,6 +178,22 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
   const activeSharerName = peerIsSharing
     ? call.screenSharingName || peerName
     : currentUserName;
+
+  const renegotiateOffer = useCallback(
+    async (pc: RTCPeerConnection) => {
+      if (pc.signalingState === "closed") return;
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        if (offer.sdp) {
+          await updateCallOfferSdp(call.id, offer.sdp).catch(() => {});
+        }
+      } catch {
+        // Ignore transient renegotiation errors
+      }
+    },
+    [call.id]
+  );
 
   const showTransientBanner = useCallback(
     (msg: string) => {
@@ -164,6 +221,53 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
     }
   }, [call.screenSharingUid, call.screenSharingName, currentUserId, peerName, showTransientBanner, t]);
 
+  const stopCallAudioInternal = useCallback(
+    async (renegotiate: boolean) => {
+      callAudioPlayingRef.current = false;
+      setCallAudioPlaying(false);
+      setCallAudioName(null);
+
+      const el = callAudioElRef.current;
+      callAudioElRef.current = null;
+      if (el) {
+        try {
+          el.pause();
+          el.src = "";
+        } catch {}
+      }
+      if (callAudioUrlRef.current) {
+        try {
+          URL.revokeObjectURL(callAudioUrlRef.current);
+        } catch {}
+        callAudioUrlRef.current = null;
+      }
+
+      const dest = callAudioDestRef.current;
+      callAudioDestRef.current = null;
+      if (dest) {
+        dest.stream.getTracks().forEach((tr) => tr.stop());
+      }
+      const ctx = callAudioCtxRef.current;
+      callAudioCtxRef.current = null;
+      if (ctx) {
+        ctx.close().catch(() => {});
+      }
+
+      const pc = pcRef.current;
+      const sender = addedCallAudioSenderRef.current;
+      addedCallAudioSenderRef.current = null;
+      if (pc && sender && pc.signalingState !== "closed") {
+        try {
+          pc.removeTrack(sender);
+          if (renegotiate) {
+            await renegotiateOffer(pc);
+          }
+        } catch {}
+      }
+    },
+    [renegotiateOffer]
+  );
+
   const stopScreenShareInternal = useCallback(
     async (notifyServer: boolean) => {
       const stream = screenStreamRef.current;
@@ -179,19 +283,21 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
       }
 
       const pc = pcRef.current;
+      let needsRenegotiate = false;
       if (pc && pc.signalingState !== "closed") {
+        if (addedScreenAudioSenderRef.current) {
+          try {
+            pc.removeTrack(addedScreenAudioSenderRef.current);
+            needsRenegotiate = true;
+          } catch {}
+          addedScreenAudioSenderRef.current = null;
+        }
         if (addedScreenSenderRef.current) {
           // Voice call: remove dynamically added screen-share video sender and renegotiate
           try {
             pc.removeTrack(addedScreenSenderRef.current);
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            if (offer.sdp) {
-              await updateCallOfferSdp(call.id, offer.sdp).catch(() => {});
-            }
-          } catch {
-            // Ignore renegotiation errors during teardown
-          }
+            needsRenegotiate = true;
+          } catch {}
           addedScreenSenderRef.current = null;
         } else if (isVideo) {
           // Video call: restore camera video track seamlessly
@@ -202,6 +308,12 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
             await applyScreenSenderQuality(videoSender, false);
           }
         }
+        if (needsRenegotiate) {
+          await renegotiateOffer(pc);
+        }
+      } else {
+        addedScreenAudioSenderRef.current = null;
+        addedScreenSenderRef.current = null;
       }
 
       isSharingRef.current = false;
@@ -212,8 +324,132 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
         await updateCallScreenSharing(call.id, "", "").catch(() => {});
       }
     },
-    [call.id, isVideo]
+    [call.id, isVideo, renegotiateOffer]
   );
+
+  // Request notification permission when call starts and keep ongoing notification in sync
+  useEffect(() => {
+    let active = true;
+    requestCallNotificationPermission().then((perm) => {
+      if (!active) return;
+      if (perm === "denied") {
+        setNotifHint(true);
+      } else if (perm === "granted") {
+        setNotifHint(false);
+        const bodyText = isSharingRef.current
+          ? t.screenSharingActive
+          : call.status === "accepted"
+          ? t.callConnected
+          : t.calling;
+        showOngoingCallNotification({
+          callerName: peerName,
+          bodyText,
+          returnLabel: t.returnToCall,
+        }).catch(() => {});
+      }
+    });
+    return () => {
+      active = false;
+      closeOngoingCallNotification().catch(() => {});
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call.id]);
+
+  useEffect(() => {
+    const bodyText = isSelfSharing
+      ? t.screenSharingActive
+      : call.status === "accepted"
+      ? t.callConnected
+      : t.calling;
+    showOngoingCallNotification({
+      callerName: peerName,
+      bodyText,
+      returnLabel: t.returnToCall,
+    }).catch(() => {});
+  }, [peerName, call.status, isSelfSharing, t.screenSharingActive, t.callConnected, t.calling, t.returnToCall]);
+
+  // Monitor visibilitychange & pagehide so audio stays active and user is alerted if OS stops capture
+  useEffect(() => {
+    const onGoingBackground = () => {
+      // Keep mic audio track enabled as much as possible when not muted
+      localStreamRef.current?.getAudioTracks().forEach((tr) => {
+        if (!mutedRef.current) tr.enabled = true;
+      });
+      wasSharingBeforeBgRef.current = isSharingRef.current;
+      hadLiveMicBeforeBgRef.current = Boolean(
+        localStreamRef.current?.getAudioTracks().some((tr) => tr.readyState === "live")
+      );
+      showOngoingCallNotification({
+        callerName: peerName,
+        bodyText: isSharingRef.current ? t.screenSharingActive : t.callConnected,
+        returnLabel: t.returnToCall,
+      }).catch(() => {});
+    };
+
+    const onReturningForeground = () => {
+      // Check if screen capture was killed in background
+      if (wasSharingBeforeBgRef.current) {
+        const liveScreenVideo = screenStreamRef.current
+          ?.getVideoTracks()
+          .some((tr) => tr.readyState === "live");
+        if (!liveScreenVideo && isSharingRef.current) {
+          setBgWarning(t.backgroundScreenStopped);
+          stopScreenShareInternal(true).catch(() => {});
+        }
+        wasSharingBeforeBgRef.current = false;
+      }
+
+      // Check if mic audio track was terminated in background
+      if (hadLiveMicBeforeBgRef.current) {
+        const hasLiveMic = Boolean(
+          localStreamRef.current?.getAudioTracks().some((tr) => tr.readyState === "live")
+        );
+        if (!hasLiveMic) {
+          setBgWarning(t.backgroundAudioStopped);
+        }
+        hadLiveMicBeforeBgRef.current = false;
+      }
+
+      // Resume playback elements if browser paused them while hidden
+      remoteVideoRef.current?.play().catch(() => {});
+      if (callAudioPlayingRef.current) {
+        callAudioElRef.current?.play().catch(() => {});
+      }
+      if (callAudioCtxRef.current?.state === "suspended") {
+        callAudioCtxRef.current.resume().catch(() => {});
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        onGoingBackground();
+      } else {
+        onReturningForeground();
+      }
+    };
+
+    const handlePageHide = () => {
+      onGoingBackground();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("pageshow", onReturningForeground);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("pageshow", onReturningForeground);
+    };
+  }, [
+    peerName,
+    stopScreenShareInternal,
+    t.backgroundAudioStopped,
+    t.backgroundScreenStopped,
+    t.callConnected,
+    t.returnToCall,
+    t.screenSharingActive,
+  ]);
 
   // Initialize PeerConnection once per call
   useEffect(() => {
@@ -234,6 +470,16 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
         return;
       }
       localStreamRef.current = stream;
+      if (stream) {
+        stream.getAudioTracks().forEach((tr) => {
+          tr.enabled = !mutedRef.current;
+          tr.onended = () => {
+            if (active) {
+              setBgWarning(t.backgroundAudioStopped);
+            }
+          };
+        });
+      }
       if (localVideoRef.current && stream) {
         localVideoRef.current.srcObject = stream;
       }
@@ -244,6 +490,16 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
           remoteStreamRef.current = remoteStream;
           if (remoteVideoRef.current) {
             remoteVideoRef.current.srcObject = remoteStream;
+            remoteVideoRef.current.play().catch(() => {});
+          }
+          // Route remote audio tracks through a dedicated <audio> element so voice
+          // stays audible on Android Chrome / WebView even when <video> is hidden.
+          const audioTracks = remoteStream.getAudioTracks();
+          if (audioTracks.length > 0 && remoteAudioRef.current) {
+            const audioOnly = new MediaStream(audioTracks);
+            remoteAudioStreamRef.current = audioOnly;
+            remoteAudioRef.current.srcObject = audioOnly;
+            remoteAudioRef.current.play().catch(() => {});
           }
         },
         (candidate) => {
@@ -284,16 +540,25 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
       }
       pcRef.current?.close();
       pcRef.current = null;
-      localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+      localStreamRef.current?.getTracks().forEach((tr) => {
+        tr.onended = null;
+        tr.stop();
+      });
       localStreamRef.current = null;
+      stopCallAudioInternal(false).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [call.id, isCaller, isVideo]);
 
-  // Attach streams to video elements when layout switches between voice/video/screen share
+  // Attach streams to media elements when layout switches between voice/video/screen share
   useEffect(() => {
     if (remoteVideoRef.current && remoteStreamRef.current) {
       remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      remoteVideoRef.current.play().catch(() => {});
+    }
+    if (remoteAudioRef.current && remoteAudioStreamRef.current) {
+      remoteAudioRef.current.srcObject = remoteAudioStreamRef.current;
+      remoteAudioRef.current.play().catch(() => {});
     }
     if (localVideoRef.current && localStreamRef.current) {
       localVideoRef.current.srcObject = localStreamRef.current;
@@ -388,36 +653,45 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
 
   async function startScreenShare() {
     setMediaError(null);
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.mediaDevices ||
-      typeof navigator.mediaDevices.getDisplayMedia !== "function"
-    ) {
+    setBgWarning(null);
+    if (!screenShareSupported) {
       setMediaError(t.screenShareUnsupported);
       return;
     }
 
-    let screenStream: MediaStream;
-    try {
-      screenStream = await navigator.mediaDevices.getDisplayMedia(SCREEN_SHARE_CONSTRAINTS);
-    } catch (err: unknown) {
-      const name = err instanceof Error ? err.name : "";
-      if (name === "OverconstrainedError") {
-        try {
-          screenStream = await navigator.mediaDevices.getDisplayMedia(
-            SCREEN_SHARE_FALLBACK_CONSTRAINTS
-          );
-        } catch {
+    let screenStream: MediaStream | null = null;
+    const attempts = shareScreenAudio
+      ? [
+          buildScreenShareConstraints(true),
+          buildScreenShareFallbackConstraints(true),
+          buildScreenShareFallbackConstraints(false),
+        ]
+      : [
+          buildScreenShareConstraints(false),
+          buildScreenShareFallbackConstraints(false),
+        ];
+
+    for (let i = 0; i < attempts.length; i++) {
+      try {
+        screenStream = await navigator.mediaDevices.getDisplayMedia(attempts[i]);
+        break;
+      } catch (err: unknown) {
+        const name = err instanceof Error ? err.name : "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "AbortError") {
           setMediaError(t.screenShareDenied);
           return;
         }
-      } else if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "AbortError") {
-        setMediaError(t.screenShareDenied);
-        return;
-      } else {
-        setMediaError(t.screenShareUnsupported);
-        return;
+        // Try next relaxed constraint (e.g. without system audio)
+        if (i === attempts.length - 1) {
+          setMediaError(t.screenShareUnsupported);
+          return;
+        }
       }
+    }
+
+    if (!screenStream) {
+      setMediaError(t.screenShareUnsupported);
+      return;
     }
 
     const screenTrack = screenStream.getVideoTracks()[0];
@@ -429,10 +703,26 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
 
     screenStreamRef.current = screenStream;
     screenTrack.onended = () => {
+      if (document.hidden) {
+        setBgWarning(t.backgroundScreenStopped);
+      }
       stopScreenShareInternal(true).catch(() => {});
     };
 
+    const screenAudioTrack = screenStream.getAudioTracks()[0] ?? null;
+    if (screenAudioTrack) {
+      screenAudioTrack.onended = () => {
+        if (addedScreenAudioSenderRef.current && pcRef.current && pcRef.current.signalingState !== "closed") {
+          try {
+            pcRef.current.removeTrack(addedScreenAudioSenderRef.current);
+          } catch {}
+          addedScreenAudioSenderRef.current = null;
+        }
+      };
+    }
+
     const pc = pcRef.current;
+    let needsRenegotiate = false;
     if (pc && pc.signalingState !== "closed") {
       const existingVideoSender = pc.getSenders().find((s) => s.track?.kind === "video");
       if (existingVideoSender && isVideo) {
@@ -445,15 +735,17 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
         const sender = pc.addTrack(screenTrack, screenStream);
         addedScreenSenderRef.current = sender;
         await applyScreenSenderQuality(sender, false);
-        try {
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          if (offer.sdp) {
-            await updateCallOfferSdp(call.id, offer.sdp).catch(() => {});
-          }
-        } catch {
-          // Wait for peer to stabilize
-        }
+        needsRenegotiate = true;
+      }
+
+      if (screenAudioTrack) {
+        const audioSender = pc.addTrack(screenAudioTrack, screenStream);
+        addedScreenAudioSenderRef.current = audioSender;
+        needsRenegotiate = true;
+      }
+
+      if (needsRenegotiate) {
+        await renegotiateOffer(pc);
       }
     }
 
@@ -475,8 +767,92 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
     }
   }
 
+  async function handleCallAudioSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    const AudioCtxCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtxCtor) {
+      setMediaError(t.callAudioUnsupported);
+      return;
+    }
+
+    await stopCallAudioInternal(false);
+
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      const audioEl = new Audio(objectUrl);
+      audioEl.loop = false;
+      audioEl.preload = "auto";
+      audioEl.onended = () => {
+        callAudioPlayingRef.current = false;
+        setCallAudioPlaying(false);
+      };
+
+      const ctx = new AudioCtxCtor();
+      if (ctx.state === "suspended") {
+        await ctx.resume().catch(() => {});
+      }
+      const source = ctx.createMediaElementSource(audioEl);
+      const dest = ctx.createMediaStreamDestination();
+      source.connect(dest);
+      source.connect(ctx.destination);
+
+      const audioTrack = dest.stream.getAudioTracks()[0];
+      if (!audioTrack) {
+        ctx.close().catch(() => {});
+        URL.revokeObjectURL(objectUrl);
+        setMediaError(t.callAudioUnsupported);
+        return;
+      }
+
+      callAudioUrlRef.current = objectUrl;
+      callAudioElRef.current = audioEl;
+      callAudioCtxRef.current = ctx;
+      callAudioDestRef.current = dest;
+
+      const pc = pcRef.current;
+      if (pc && pc.signalingState !== "closed") {
+        const sender = pc.addTrack(audioTrack, dest.stream);
+        addedCallAudioSenderRef.current = sender;
+        await renegotiateOffer(pc);
+      }
+
+      await audioEl.play();
+      callAudioPlayingRef.current = true;
+      setCallAudioName(file.name);
+      setCallAudioPlaying(true);
+      setMediaError(null);
+    } catch {
+      await stopCallAudioInternal(false);
+      setMediaError(t.callAudioUnsupported);
+    }
+  }
+
+  function toggleCallAudioPlayback() {
+    const el = callAudioElRef.current;
+    if (!el) return;
+    if (el.paused) {
+      callAudioCtxRef.current?.resume().catch(() => {});
+      el.play()
+        .then(() => {
+          callAudioPlayingRef.current = true;
+          setCallAudioPlaying(true);
+        })
+        .catch(() => {});
+    } else {
+      el.pause();
+      callAudioPlayingRef.current = false;
+      setCallAudioPlaying(false);
+    }
+  }
+
   function toggleMute() {
     const next = !muted;
+    mutedRef.current = next;
     setMuted(next);
     localStreamRef.current?.getAudioTracks().forEach((tr) => (tr.enabled = !next));
   }
@@ -522,9 +898,11 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
   }
 
   async function handleEnd() {
+    await stopCallAudioInternal(false);
     if (isSharingRef.current) {
       await stopScreenShareInternal(true);
     }
+    await closeOngoingCallNotification();
     onEnd();
   }
 
@@ -533,10 +911,14 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-gradient-to-b from-[#0A2E27] to-[#061613] text-white p-6 overflow-hidden">
-      {/* Remote video / remote shared screen surface (always mounted so audio/video tracks attach cleanly) */}
+      {/* Dedicated remote audio element for reliable playback on Android Chrome / WebView */}
+      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+
+      {/* Remote video / remote shared screen surface (muted because remoteAudioRef plays audio) */}
       <video
         ref={remoteVideoRef}
         autoPlay
+        muted
         playsInline
         className={`absolute inset-0 h-full w-full transition-opacity ${
           peerIsSharing
@@ -558,11 +940,20 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
         />
       )}
 
+      {/* Hidden audio file picker for sharing call audio */}
+      <input
+        ref={audioFileInputRef}
+        type="file"
+        accept="audio/*"
+        className="hidden"
+        onChange={handleCallAudioSelected}
+      />
+
       {/* Top status & sharing badges */}
       <div className="relative z-20 flex w-full max-w-4xl flex-col items-center gap-2">
         {anySharing && (
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#096E5E]/95 px-4 py-1.5 text-xs font-semibold shadow-lg backdrop-blur border border-[#43CFAF]/50">
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#096E5E]/95 ps-4 pe-2 py-1.5 text-xs font-semibold shadow-lg backdrop-blur border border-[#43CFAF]/50">
               <span className="h-2 w-2 rounded-full bg-red-400 animate-pulse" />
               <ScreenShare className="h-4 w-4 text-[#7AD8C5]" />
               <span>
@@ -570,6 +961,16 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
                   ? t.screenSharingActive
                   : t.peerStartedScreenShare(activeSharerName)}
               </span>
+              {isSelfSharing && (
+                <button
+                  onClick={() => stopScreenShareInternal(true)}
+                  className="ms-1 inline-flex items-center gap-1 rounded-full bg-red-600 hover:bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white transition"
+                  aria-label={t.stopSharing}
+                >
+                  <MonitorOff className="h-3 w-3" />
+                  <span>{t.stopSharing}</span>
+                </button>
+              )}
             </div>
             {isSelfSharing && (
               <div
@@ -596,9 +997,44 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
           </div>
         )}
 
+        {bgWarning && (
+          <div className="inline-flex items-center gap-2 rounded-2xl bg-amber-600/95 border border-amber-300/50 px-3.5 py-2 text-xs font-medium max-w-md shadow-xl">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span className="flex-1">{bgWarning}</span>
+            <button
+              onClick={() => setBgWarning(null)}
+              className="rounded-full p-0.5 hover:bg-white/20 transition"
+              aria-label={t.close}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {notifHint && isNotificationSupported() && (
+          <div className="inline-flex items-center gap-2 rounded-full bg-black/60 border border-white/15 px-3.5 py-1.5 text-[11px] text-emerald-100 max-w-md">
+            <Bell className="h-3.5 w-3.5 shrink-0 text-[#43CFAF]" />
+            <span>{t.notifPermissionHint}</span>
+            <button
+              onClick={() => setNotifHint(false)}
+              className="rounded-full p-0.5 hover:bg-white/20 transition"
+              aria-label={t.close}
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+
         {mediaError && (
-          <div className="mt-1 rounded-2xl bg-red-600/90 px-4 py-2 text-xs max-w-md text-center shadow-lg">
-            {mediaError}
+          <div className="mt-1 inline-flex items-center gap-2 rounded-2xl bg-red-600/90 px-4 py-2 text-xs max-w-md text-center shadow-lg">
+            <span className="flex-1">{mediaError}</span>
+            <button
+              onClick={() => setMediaError(null)}
+              className="rounded-full p-0.5 hover:bg-white/20 transition"
+              aria-label={t.close}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
       </div>
@@ -650,18 +1086,72 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
       )}
 
       {/* Bottom Controls */}
-      <div className="relative z-20 flex flex-col items-center gap-3 mb-2">
-        {isSelfSharing && (
-          <button
-            onClick={() => stopScreenShareInternal(true)}
-            className="inline-flex items-center gap-2 rounded-full bg-red-600 hover:bg-red-700 px-5 py-2.5 text-sm font-semibold shadow-xl transition"
-          >
-            <MonitorOff className="h-4 w-4" />
-            <span>{t.stopSharing}</span>
-          </button>
+      <div className="relative z-20 flex flex-col items-center gap-2.5 mb-2 max-w-full">
+        {/* Active shared audio file pill */}
+        {callAudioName && (
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#0A322A]/95 border border-[#43CFAF]/50 px-3 py-1.5 text-xs shadow-xl max-w-[92vw]">
+            <Music className="h-4 w-4 text-[#43CFAF] shrink-0" />
+            <div className="min-w-0 max-w-[160px]">
+              <div className="truncate font-semibold">{callAudioName}</div>
+              <div className="text-[10px] text-emerald-200">
+                {callAudioPlaying ? t.callAudioPlaying : t.callAudioStopped}
+              </div>
+            </div>
+            <button
+              onClick={toggleCallAudioPlayback}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition shrink-0"
+              aria-label={callAudioPlaying ? t.callAudioStopped : t.callAudioPlaying}
+            >
+              {callAudioPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              onClick={() => stopCallAudioInternal(true)}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-red-600/80 hover:bg-red-600 transition shrink-0"
+              aria-label={t.close}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
 
-        <div className="flex items-center gap-3 rounded-full bg-black/60 backdrop-blur-md px-5 py-3 border border-white/10 shadow-2xl">
+        {/* Secondary pills: system screen audio toggle + unsupported device hint */}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {screenShareSupported && !isSelfSharing && (
+            <button
+              onClick={() => setShareScreenAudio((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium border transition ${
+                shareScreenAudio
+                  ? "bg-[#096E5E]/80 border-[#43CFAF]/60 text-white"
+                  : "bg-black/45 border-white/15 text-white/75"
+              }`}
+              title={t.shareSystemAudio}
+            >
+              {shareScreenAudio ? (
+                <Volume2 className="h-3.5 w-3.5 text-[#7AD8C5]" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+              <span>{t.shareSystemAudio}</span>
+            </button>
+          )}
+          {!screenShareSupported && (
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-black/55 border border-amber-300/35 px-3 py-1 text-[11px] text-amber-200 max-w-xs text-center">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{t.screenShareUnsupported}</span>
+            </div>
+          )}
+          {isSelfSharing && (
+            <button
+              onClick={() => stopScreenShareInternal(true)}
+              className="inline-flex items-center gap-2 rounded-full bg-red-600 hover:bg-red-700 px-5 py-2 text-xs font-semibold shadow-xl transition"
+            >
+              <MonitorOff className="h-4 w-4" />
+              <span>{t.stopSharing}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5 sm:gap-3 rounded-full bg-black/60 backdrop-blur-md px-4 sm:px-5 py-3 border border-white/10 shadow-2xl">
           <button
             onClick={toggleMute}
             className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
@@ -696,16 +1186,32 @@ export const ActiveCallModal: React.FC<ActiveCallModalProps> = ({
             </>
           )}
 
+          {/* Add Call Audio File button */}
+          <button
+            onClick={() => audioFileInputRef.current?.click()}
+            className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
+              callAudioName
+                ? "bg-[#18B86A] text-white shadow-lg ring-2 ring-[#43CFAF]"
+                : "bg-white/15 hover:bg-white/25"
+            }`}
+            aria-label={t.addCallAudio}
+            title={t.addCallAudio}
+          >
+            <Music className="h-5 w-5" />
+          </button>
+
           {/* Share Screen Button (available in BOTH video and voice calls) */}
           <button
             onClick={toggleScreenShare}
             className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
               isSelfSharing
                 ? "bg-[#18B86A] text-white shadow-lg ring-2 ring-[#43CFAF]"
+                : !screenShareSupported
+                ? "bg-white/10 text-white/50"
                 : "bg-white/15 hover:bg-white/25"
             }`}
             aria-label={isSelfSharing ? t.stopSharing : t.shareScreen}
-            title={isSelfSharing ? t.stopSharing : t.shareScreen}
+            title={!screenShareSupported ? t.screenShareUnsupported : isSelfSharing ? t.stopSharing : t.shareScreen}
           >
             {isSelfSharing ? (
               <MonitorOff className="h-5 w-5" />

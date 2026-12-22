@@ -2,4 +2,10 @@
     <string name="app_name">PulseChat</string>
     <string name="notification_channel_name">PulseChat</string>
     <string name="notification_channel_description">Messages, friend requests, and calls</string>
+    <string name="notification_channel_messages_name">رسائل PulseChat</string>
+    <string name="notification_channel_messages_description">إشعارات الرسائل الجديدة وطلبات الصداقة</string>
+    <string name="notification_channel_calls_name">مكالمات PulseChat</string>
+    <string name="notification_channel_calls_description">إشعارات المكالمات الصوتية والمرئية الواردة</string>
+    <string name="notification_channel_active_call_name">مكالمة جارية</string>
+    <string name="notification_channel_active_call_description">إشعار دائم لإبقاء صوت المكالمة والميكروفون نشطين</string>
 </resources>

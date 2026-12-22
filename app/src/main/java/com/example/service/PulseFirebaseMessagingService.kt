@@ -25,28 +25,34 @@ class PulseFirebaseMessagingService : FirebaseMessagingService() {
         PulseNotificationHelper.createNotificationChannels(applicationContext)
 
         val data = remoteMessage.data
+        val type = data["type"].orEmpty()
+        val isCall = type == "call" ||
+            type == "incoming_call" ||
+            type == "voice_call" ||
+            type == "video_call" ||
+            !data["callId"].isNullOrBlank()
+
         val title = remoteMessage.notification?.title
             ?: data["title"]
+            ?: data["callerName"]
             ?: data["senderName"]
             ?: getString(R.string.app_name)
         val body = remoteMessage.notification?.body
             ?: data["body"]
             ?: data["message"]
-            ?: ""
+            ?: if (isCall) getString(R.string.notification_channel_calls_name) else ""
 
         if (body.isBlank() && remoteMessage.notification == null) return
 
         val conversationId = data["conversationId"]
-        val type = data["type"].orEmpty()
-        val isCall = type == "call" || type == "voice_call" || type == "video_call"
         val targetTab = when (type) {
             "friend_request" -> PulseNotificationHelper.TAB_FRIENDS
             else -> if (!conversationId.isNullOrBlank()) PulseNotificationHelper.TAB_CHATS else null
         }
 
-        val notificationKey = conversationId
+        val notificationKey = data["callId"]
+            ?: conversationId
             ?: data["requestId"]
-            ?: data["callId"]
             ?: remoteMessage.messageId
             ?: System.currentTimeMillis().toString()
 

@@ -1,27 +1,73 @@
-export const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
+function buildIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
-  ],
+  ];
+
+  const turnUrlRaw = (import.meta.env.VITE_TURN_URL as string | undefined)?.trim();
+  const turnUsername = (import.meta.env.VITE_TURN_USERNAME as string | undefined)?.trim();
+  const turnCredential = (import.meta.env.VITE_TURN_CREDENTIAL as string | undefined)?.trim();
+
+  if (turnUrlRaw) {
+    const urls = turnUrlRaw
+      .split(",")
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (urls.length > 0) {
+      const turnEntry: RTCIceServer = { urls };
+      if (turnUsername) turnEntry.username = turnUsername;
+      if (turnCredential) turnEntry.credential = turnCredential;
+      servers.push(turnEntry);
+    }
+  }
+
+  return servers;
+}
+
+export const RTC_CONFIG: RTCConfiguration = {
+  iceServers: buildIceServers(),
+  iceCandidatePoolSize: 4,
 };
 
-export const SCREEN_SHARE_CONSTRAINTS: DisplayMediaStreamOptions = {
-  video: {
-    width: { ideal: 1280, min: 1280 },
-    height: { ideal: 720, min: 720 },
-    frameRate: { ideal: 30, max: 30 },
-  },
-  audio: false,
-};
+export function hasTurnServerConfigured(): boolean {
+  return Boolean(RTC_CONFIG.iceServers?.some((s) => {
+    const list = Array.isArray(s.urls) ? s.urls : [s.urls];
+    return list.some((u) => u.startsWith("turn:") || u.startsWith("turns:"));
+  }));
+}
 
-export const SCREEN_SHARE_FALLBACK_CONSTRAINTS: DisplayMediaStreamOptions = {
-  video: {
-    width: { ideal: 1280 },
-    height: { ideal: 720 },
-    frameRate: { ideal: 30, max: 30 },
-  },
-  audio: false,
-};
+export function buildScreenShareConstraints(includeAudio: boolean): DisplayMediaStreamOptions {
+  return {
+    video: {
+      width: { ideal: 1280, min: 1280 },
+      height: { ideal: 720, min: 720 },
+      frameRate: { ideal: 30, max: 30 },
+    },
+    audio: includeAudio,
+  };
+}
+
+export function buildScreenShareFallbackConstraints(includeAudio: boolean): DisplayMediaStreamOptions {
+  return {
+    video: {
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+      frameRate: { ideal: 30, max: 30 },
+    },
+    audio: includeAudio,
+  };
+}
+
+export const SCREEN_SHARE_CONSTRAINTS: DisplayMediaStreamOptions = buildScreenShareConstraints(false);
+export const SCREEN_SHARE_FALLBACK_CONSTRAINTS: DisplayMediaStreamOptions = buildScreenShareFallbackConstraints(false);
+
+export function isDisplayMediaSupported(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices) &&
+    typeof navigator.mediaDevices.getDisplayMedia === "function"
+  );
+}
 
 export function createPeerConnection(
   localStream: MediaStream | null,
@@ -31,16 +77,32 @@ export function createPeerConnection(
   const pc = new RTCPeerConnection(RTC_CONFIG);
 
   if (localStream) {
-    localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+    localStream.getTracks().forEach((track) => {
+      if (track.kind === "audio") {
+        track.enabled = true;
+      }
+      pc.addTrack(track, localStream);
+    });
   }
 
+  const aggregatedRemoteStream = new MediaStream();
   pc.ontrack = (event) => {
-    const [remoteStream] = event.streams;
-    if (remoteStream) {
-      onRemoteStream(remoteStream);
-    } else if (event.track) {
-      onRemoteStream(new MediaStream([event.track]));
-    }
+    const incomingTracks = event.streams[0]?.getTracks() ?? (event.track ? [event.track] : []);
+    incomingTracks.forEach((track) => {
+      if (!aggregatedRemoteStream.getTracks().some((t) => t.id === track.id)) {
+        aggregatedRemoteStream.addTrack(track);
+      }
+      track.onunmute = () => {
+        onRemoteStream(aggregatedRemoteStream);
+      };
+      track.onended = () => {
+        if (aggregatedRemoteStream.getTracks().some((t) => t.id === track.id)) {
+          aggregatedRemoteStream.removeTrack(track);
+          onRemoteStream(aggregatedRemoteStream);
+        }
+      };
+    });
+    onRemoteStream(aggregatedRemoteStream);
   };
 
   pc.onicecandidate = (event) => {

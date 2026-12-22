@@ -2,12 +2,21 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,6 +28,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,8 +49,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalCellularAlt
@@ -48,6 +62,7 @@ import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -55,6 +70,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,16 +93,121 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.MainActivity
+import com.example.R
 import com.example.audio.PulseSoundEngine
 import com.example.data.CallSession
 import com.example.i18n.LocalAppStrings
+import com.example.notifications.PulseNotificationHelper
+import com.example.service.ActiveCallService
+import com.example.service.ActiveCallServiceState
 import com.example.service.ScreenShareService
 import com.example.service.ScreenShareState
 import com.example.ui.components.UserAvatar
 import kotlinx.coroutines.delay
+
+private const val ACTIVE_CALL_NOTIFICATION_ID = 4202
+
+private fun applyCallSpeakerRouting(audioManager: AudioManager, speakerOn: Boolean) {
+    try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val devices = audioManager.availableCommunicationDevices
+            val targetType = if (speakerOn) {
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            } else {
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+            }
+            val target = devices.firstOrNull { it.type == targetType }
+            if (target != null) {
+                audioManager.setCommunicationDevice(target)
+                return
+            }
+        }
+        @Suppress("DEPRECATION")
+        audioManager.isSpeakerphoneOn = speakerOn
+    } catch (_: Exception) {
+        try {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = speakerOn
+        } catch (_: Exception) {
+        }
+    }
+}
+
+private fun clearCallSpeakerRouting(audioManager: AudioManager) {
+    try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.clearCommunicationDevice()
+        }
+        @Suppress("DEPRECATION")
+        audioManager.isSpeakerphoneOn = false
+    } catch (_: Exception) {
+    }
+}
+
+private fun showActiveCallBackgroundNotification(
+    context: Context,
+    callerName: String,
+    bodyText: String,
+    returnLabel: String,
+) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+    ) {
+        return
+    }
+    PulseNotificationHelper.createNotificationChannels(context)
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val openIntent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val openPending = PendingIntent.getActivity(
+        context,
+        2001,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val notification = NotificationCompat.Builder(context, PulseNotificationHelper.CHANNEL_ID_ACTIVE_CALL)
+        .setSmallIcon(R.drawable.ic_notification)
+        .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+        .setContentTitle(callerName.ifBlank { context.getString(R.string.app_name) })
+        .setContentText(bodyText)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setContentIntent(openPending)
+        .addAction(android.R.drawable.ic_menu_call, returnLabel, openPending)
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setCategory(NotificationCompat.CATEGORY_CALL)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .build()
+    nm.notify(ACTIVE_CALL_NOTIFICATION_ID, notification)
+}
+
+private fun cancelActiveCallBackgroundNotification(context: Context) {
+    try {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(ACTIVE_CALL_NOTIFICATION_ID)
+    } catch (_: Exception) {
+    }
+}
+
+private fun resolveAudioDisplayName(context: Context, uri: Uri): String {
+    return try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: uri.lastPathSegment ?: "Audio"
+    } catch (_: Exception) {
+        uri.lastPathSegment ?: "Audio"
+    }
+}
 
 @Composable
 fun IncomingCallBanner(
@@ -198,9 +319,14 @@ fun ActiveCallScreen(
     var useFrontCamera by remember { mutableStateOf(true) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var screenShareError by remember { mutableStateOf<String?>(null) }
+    var bgWarning by remember { mutableStateOf<String?>(null) }
     var shareBanner by remember { mutableStateOf<String?>(null) }
     var prevSelfSharing by remember { mutableStateOf(false) }
     var prevPeerSharingUid by remember { mutableStateOf("") }
+    var wasSharingBeforeBackground by remember { mutableStateOf(false) }
+    var callAudioPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var callAudioName by remember { mutableStateOf<String?>(null) }
+    var isCallAudioPlaying by remember { mutableStateOf(false) }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -214,6 +340,13 @@ fun ActiveCallScreen(
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    var hasNotifPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
     val hasHardwareCamera = remember {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     }
@@ -223,6 +356,59 @@ fun ActiveCallScreen(
         onResult = { map ->
             hasMicPermission = map[Manifest.permission.RECORD_AUDIO] == true || hasMicPermission
             hasCameraPermission = map[Manifest.permission.CAMERA] == true || hasCameraPermission
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                hasNotifPermission = map[Manifest.permission.POST_NOTIFICATIONS] == true || hasNotifPermission
+            }
+        },
+    )
+
+    fun stopAndReleaseCallAudio() {
+        try {
+            callAudioPlayer?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            callAudioPlayer?.release()
+        } catch (_: Exception) {
+        }
+        callAudioPlayer = null
+        callAudioName = null
+        isCallAudioPlaying = false
+    }
+
+    val callAudioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            stopAndReleaseCallAudio()
+            try {
+                val player = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
+                    setDataSource(context, uri)
+                    setOnCompletionListener {
+                        isCallAudioPlaying = false
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        stopAndReleaseCallAudio()
+                        screenShareError = strings.callAudioError
+                        true
+                    }
+                    prepare()
+                    start()
+                }
+                callAudioPlayer = player
+                callAudioName = resolveAudioDisplayName(context, uri)
+                isCallAudioPlaying = true
+                screenShareError = null
+            } catch (_: Exception) {
+                stopAndReleaseCallAudio()
+                screenShareError = strings.callAudioError
+            }
         },
     )
 
@@ -231,14 +417,16 @@ fun ActiveCallScreen(
         onResult = { result ->
             if (result.resultCode == Activity.RESULT_OK && result.data != null) {
                 screenShareError = null
+                bgWarning = null
                 ScreenShareState.clearError()
                 ScreenShareService.start(
                     context = context,
                     resultCode = result.resultCode,
                     data = result.data!!,
-                    title = strings.appName,
+                    title = peerName.ifBlank { strings.appName },
                     body = strings.screenSharingActive,
                     stopLabel = strings.stopSharing,
+                    returnLabel = strings.returnToCall,
                 )
                 onToggleScreenShare(true)
             } else {
@@ -255,6 +443,10 @@ fun ActiveCallScreen(
     }
 
     fun handleEndCallWithCleanup() {
+        stopAndReleaseCallAudio()
+        cancelActiveCallBackgroundNotification(context)
+        ActiveCallService.stop(context)
+        ActiveCallServiceState.clearEndRequest()
         if (isSelfSharing || call.screenSharingUid == currentUserId) {
             ScreenShareService.stop(context)
             onToggleScreenShare(false)
@@ -306,20 +498,108 @@ fun ActiveCallScreen(
         val needed = mutableListOf<String>()
         if (!hasMicPermission) needed.add(Manifest.permission.RECORD_AUDIO)
         if (isVideo && !hasCameraPermission && hasHardwareCamera) needed.add(Manifest.permission.CAMERA)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
         if (needed.isNotEmpty()) permissionsLauncher.launch(needed.toTypedArray())
     }
 
-    // Manage AudioManager speaker/mic state safely and clean up ScreenShareService on exit
+    val endCallRequested by ActiveCallServiceState.endRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(endCallRequested) {
+        if (endCallRequested) {
+            handleEndCallWithCleanup()
+        }
+    }
+
+    // Start the microphone Foreground Service so call audio/mic stay active on Android 8.1 / 10 / 13+
+    LaunchedEffect(hasMicPermission, peerName, call.id) {
+        if (hasMicPermission) {
+            ActiveCallService.start(
+                context = context,
+                title = peerName.ifBlank { strings.appName },
+                body = context.getString(R.string.notification_channel_active_call_name),
+                returnLabel = strings.returnToCall,
+                endLabel = strings.endCall,
+            )
+        }
+    }
+
+    // Observe app background/foreground transitions for ongoing call notification & capture alerts
+    DisposableEffect(lifecycleOwner, peerName, call.status) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    val sharingNow = ScreenShareState.isSharing.value
+                    wasSharingBeforeBackground = sharingNow
+                    audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                    applyCallSpeakerRouting(audioManager, isSpeakerOn)
+                    if (!sharingNow && !ActiveCallServiceState.isRunning.value) {
+                        showActiveCallBackgroundNotification(
+                            context = context,
+                            callerName = peerName.ifBlank { strings.appName },
+                            bodyText = context.getString(R.string.notification_channel_active_call_name),
+                            returnLabel = strings.returnToCall,
+                        )
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    cancelActiveCallBackgroundNotification(context)
+                    audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                    applyCallSpeakerRouting(audioManager, isSpeakerOn)
+                    if (wasSharingBeforeBackground && !ScreenShareState.isSharing.value) {
+                        bgWarning = strings.backgroundScreenStopped
+                    }
+                    wasSharingBeforeBackground = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Manage AudioFocus, AudioManager mode/speaker routing, and clean up services on exit
     DisposableEffect(Unit) {
         val prevMode = audioManager.mode
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        @Suppress("DEPRECATION")
-        audioManager.isSpeakerphoneOn = isSpeakerOn
-        onDispose {
-            audioManager.isMicrophoneMute = false
+        val focusRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .build()
+                .also { audioManager.requestAudioFocus(it) }
+        } else {
             @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn = false
+            audioManager.requestAudioFocus(
+                null,
+                AudioManager.STREAM_VOICE_CALL,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE,
+            )
+            null
+        }
+
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        applyCallSpeakerRouting(audioManager, isSpeakerOn)
+
+        onDispose {
+            stopAndReleaseCallAudio()
+            cancelActiveCallBackgroundNotification(context)
+            ActiveCallService.stop(context)
+            ActiveCallServiceState.clearEndRequest()
+            audioManager.isMicrophoneMute = false
+            clearCallSpeakerRouting(audioManager)
             audioManager.mode = prevMode
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                audioManager.abandonAudioFocusRequest(focusRequest)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(null)
+            }
             if (ScreenShareState.isSharing.value) {
                 ScreenShareService.stop(context)
             }
@@ -332,8 +612,7 @@ fun ActiveCallScreen(
     }
 
     LaunchedEffect(isSpeakerOn) {
-        @Suppress("DEPRECATION")
-        audioManager.isSpeakerphoneOn = isSpeakerOn
+        applyCallSpeakerRouting(audioManager, isSpeakerOn)
     }
 
     LaunchedEffect(call.status) {
@@ -544,6 +823,36 @@ fun ActiveCallScreen(
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         )
+                        if (isSelfSharing) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                color = Color(0xFFD64545),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable(onClick = ::handleStopScreenShare)
+                                    .testTag("status_bar_stop_share_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Filled.StopScreenShare,
+                                        contentDescription = strings.stopSharing,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = strings.stopSharing,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -645,6 +954,41 @@ fun ActiveCallScreen(
                 }
             }
 
+            if (bgWarning != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    color = Color(0xFFD97706).copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = bgWarning.orEmpty(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        IconButton(onClick = { bgWarning = null }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = strings.close,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             if (screenShareError != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
@@ -687,6 +1031,70 @@ fun ActiveCallScreen(
                 .padding(horizontal = 14.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (callAudioName != null) {
+                Surface(
+                    color = Color(0xFF0A322A).copy(alpha = 0.95f),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .border(1.dp, Color(0xFF43CFAF).copy(alpha = 0.55f), CircleShape)
+                        .testTag("call_audio_pill"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = Color(0xFF43CFAF),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Text(
+                                text = callAudioName.orEmpty(),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (isCallAudioPlaying) strings.callAudioPlaying else strings.callAudioStopped,
+                                color = Color(0xFF7AD8C5),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        IconButton(
+                            onClick = {
+                                val p = callAudioPlayer ?: return@IconButton
+                                if (p.isPlaying) {
+                                    p.pause()
+                                    isCallAudioPlaying = false
+                                } else {
+                                    p.start()
+                                    isCallAudioPlaying = true
+                                }
+                            },
+                        ) {
+                            Icon(
+                                if (isCallAudioPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isCallAudioPlaying) strings.callAudioStopped else strings.callAudioPlaying,
+                                tint = Color.White,
+                            )
+                        }
+                        IconButton(onClick = ::stopAndReleaseCallAudio) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = strings.close,
+                                tint = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (isSelfSharing) {
                 Button(
                     onClick = ::handleStopScreenShare,
@@ -711,7 +1119,7 @@ fun ActiveCallScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -766,6 +1174,22 @@ fun ActiveCallScreen(
                             },
                         )
                     }
+
+                    // Add Call Audio button (zero-permission system document picker)
+                    CallControlCircle(
+                        active = callAudioName != null,
+                        activeColor = Color(0xFF18B86A),
+                        onClick = { callAudioPickerLauncher.launch(arrayOf("audio/*")) },
+                        label = strings.addCallAudio,
+                        modifier = Modifier.testTag("add_call_audio_button"),
+                        icon = {
+                            Icon(
+                                Icons.Filled.MusicNote,
+                                contentDescription = strings.addCallAudio,
+                                tint = Color.White,
+                            )
+                        },
+                    )
 
                     // Screen Share button (available in BOTH video and voice calls)
                     CallControlCircle(
@@ -861,7 +1285,7 @@ private fun CallControlCircle(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(64.dp),
+        modifier = Modifier.width(52.dp),
     ) {
         IconButton(
             onClick = onClick,

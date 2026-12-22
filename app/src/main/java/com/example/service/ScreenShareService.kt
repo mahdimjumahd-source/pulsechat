@@ -112,9 +112,10 @@ class ScreenShareService : Service() {
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "PulseChat"
                 val body = intent.getStringExtra(EXTRA_BODY) ?: "Sharing screen"
                 val stopLabel = intent.getStringExtra(EXTRA_STOP_LABEL) ?: "Stop sharing"
+                val returnLabel = intent.getStringExtra(EXTRA_RETURN_LABEL)
 
                 ensureNotificationChannel()
-                val notification = buildNotification(title, body, stopLabel)
+                val notification = buildNotification(title, body, stopLabel, returnLabel)
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         startForeground(
@@ -288,7 +289,12 @@ class ScreenShareService : Service() {
         }
     }
 
-    private fun buildNotification(title: String, body: String, stopLabel: String): Notification {
+    private fun buildNotification(
+        title: String,
+        body: String,
+        stopLabel: String,
+        returnLabel: String?,
+    ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -309,16 +315,19 @@ class ScreenShareService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_share)
             .setContentTitle(title)
             .setContentText(body)
             .setOngoing(true)
             .setContentIntent(openPending)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, stopLabel, stopPending)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .build()
+        if (!returnLabel.isNullOrBlank()) {
+            builder.addAction(android.R.drawable.ic_menu_call, returnLabel, openPending)
+        }
+        builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, stopLabel, stopPending)
+        return builder.build()
     }
 
     private fun releaseCaptureResources() {
@@ -380,6 +389,7 @@ class ScreenShareService : Service() {
         private const val EXTRA_TITLE = "notif_title"
         private const val EXTRA_BODY = "notif_body"
         private const val EXTRA_STOP_LABEL = "notif_stop_label"
+        private const val EXTRA_RETURN_LABEL = "notif_return_label"
 
         fun start(
             context: Context,
@@ -388,6 +398,7 @@ class ScreenShareService : Service() {
             title: String,
             body: String,
             stopLabel: String,
+            returnLabel: String? = null,
         ) {
             val intent = Intent(context, ScreenShareService::class.java).apply {
                 action = ACTION_START
@@ -396,6 +407,9 @@ class ScreenShareService : Service() {
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_BODY, body)
                 putExtra(EXTRA_STOP_LABEL, stopLabel)
+                if (!returnLabel.isNullOrBlank()) {
+                    putExtra(EXTRA_RETURN_LABEL, returnLabel)
+                }
             }
             ContextCompat.startForegroundService(context, intent)
         }

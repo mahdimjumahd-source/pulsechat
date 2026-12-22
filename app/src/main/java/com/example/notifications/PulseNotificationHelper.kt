@@ -22,11 +22,14 @@ import com.example.audio.NotificationTone
 import com.example.audio.PulseSoundEngine
 
 /**
- * Centralized Android 8.0+ / 8.1+ notification channel and builder helper.
- * Registers IMPORTANCE_HIGH channels with custom Over-the-Horizon inspired WAV tones
- * (one channel per selectable tone so Android 8.1+ honors tone selection cleanly).
+ * Centralized Android 8.0+ / 8.1+ / 10 / 13+ notification channel and builder helper.
+ * Registers IMPORTANCE_HIGH channels for messages ("pulsechat_messages") and incoming calls
+ * ("pulsechat_calls"), plus an IMPORTANCE_LOW channel for ongoing calls ("pulsechat_active_call").
  */
 object PulseNotificationHelper {
+    const val CHANNEL_ID_MESSAGES = "pulsechat_messages"
+    const val CHANNEL_ID_CALLS = "pulsechat_calls"
+    const val CHANNEL_ID_ACTIVE_CALL = "pulsechat_active_call"
     const val CHANNEL_ID_DEFAULT = "pulsechat_default"
 
     const val EXTRA_CONVERSATION_ID = "extra_conversation_id"
@@ -43,12 +46,75 @@ object PulseNotificationHelper {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
-        val baseName = context.getString(R.string.notification_channel_name)
-        val descriptionText = context.getString(R.string.notification_channel_description)
-        val audioAttributes = AudioAttributes.Builder()
+        val messageAudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
+
+        val defaultMsgSound = Uri.parse(
+            "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${NotificationTone.HORIZON.rawResId}"
+        )
+
+        // Primary high-importance channel for messages & friend requests ("pulsechat_messages")
+        if (notificationManager.getNotificationChannel(CHANNEL_ID_MESSAGES) == null) {
+            val messagesChannel = NotificationChannel(
+                CHANNEL_ID_MESSAGES,
+                context.getString(R.string.notification_channel_messages_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.notification_channel_messages_description)
+                enableLights(true)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 160, 80, 140)
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setSound(defaultMsgSound, messageAudioAttributes)
+            }
+            notificationManager.createNotificationChannel(messagesChannel)
+        }
+
+        // Dedicated high-importance channel for incoming calls ("pulsechat_calls")
+        if (notificationManager.getNotificationChannel(CHANNEL_ID_CALLS) == null) {
+            val ringtoneAudioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val ringUri = Uri.parse(
+                "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${PulseSoundEngine.selectedRingtone.rawResId}"
+            )
+            val callsChannel = NotificationChannel(
+                CHANNEL_ID_CALLS,
+                context.getString(R.string.notification_channel_calls_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.notification_channel_calls_description)
+                enableLights(true)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 500, 400, 500)
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setSound(ringUri, ringtoneAudioAttributes)
+            }
+            notificationManager.createNotificationChannel(callsChannel)
+        }
+
+        // Low-importance ongoing channel for the active call foreground service
+        if (notificationManager.getNotificationChannel(CHANNEL_ID_ACTIVE_CALL) == null) {
+            val activeCallChannel = NotificationChannel(
+                CHANNEL_ID_ACTIVE_CALL,
+                context.getString(R.string.notification_channel_active_call_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = context.getString(R.string.notification_channel_active_call_description)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            notificationManager.createNotificationChannel(activeCallChannel)
+        }
+
+        // Preserve selectable tone channels for backwards compatibility
+        val baseName = context.getString(R.string.notification_channel_name)
+        val descriptionText = context.getString(R.string.notification_channel_description)
 
         NotificationTone.entries.forEach { tone ->
             val channelId = tone.channelId
@@ -75,7 +141,7 @@ object PulseNotificationHelper {
                 vibrationPattern = longArrayOf(0, 140, 80, 120)
                 setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                setSound(soundUri, audioAttributes)
+                setSound(soundUri, messageAudioAttributes)
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -109,9 +175,15 @@ object PulseNotificationHelper {
         if (!canPostNotifications(context)) return
 
         val tone = PulseSoundEngine.selectedNotificationTone
-        val channelId = if (isCall) CHANNEL_ID_DEFAULT else tone.channelId
+        val channelId = when {
+            isCall -> CHANNEL_ID_CALLS
+            tone == NotificationTone.HORIZON -> CHANNEL_ID_MESSAGES
+            else -> tone.channelId
+        }
         val soundUri = Uri.parse(
-            "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${tone.rawResId}"
+            "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${
+                if (isCall) PulseSoundEngine.selectedRingtone.rawResId else tone.rawResId
+            }"
         )
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -137,7 +209,10 @@ object PulseNotificationHelper {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                if (isCall) NotificationCompat.PRIORITY_MAX
+                else NotificationCompat.PRIORITY_HIGH
+            )
             .setCategory(
                 if (isCall) NotificationCompat.CATEGORY_CALL
                 else NotificationCompat.CATEGORY_MESSAGE
@@ -146,11 +221,18 @@ object PulseNotificationHelper {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
 
+        if (isCall) {
+            builder.setFullScreenIntent(pendingIntent, true)
+        }
+
         // Pre-Oreo fallback for custom sound & vibration control
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             builder.setSound(soundUri)
             if (PulseSoundEngine.vibrationEnabled) {
-                builder.setVibrate(longArrayOf(0, 140, 80, 120))
+                builder.setVibrate(
+                    if (isCall) longArrayOf(0, 500, 400, 500)
+                    else longArrayOf(0, 140, 80, 120)
+                )
             }
         }
 
